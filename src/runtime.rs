@@ -86,7 +86,7 @@ pub const FAMILIES: [Family; 11] = [
         directory: "swamp/pillar",
         templates: 3,
         config: Config::Location,
-        shipped: false,
+        shipped: true,
     },
     Family {
         feature_type: "yungsextras:swamp_ogre",
@@ -155,13 +155,73 @@ pub fn blocked() -> Vec<(&'static str, String)> {
 }
 
 /// The mod's feature types are not in the pin's `minecraft:`-only set: a shipped
-/// file may name `minecraft:*` (vanilla's features and placement modifiers) or
-/// `horizon:*` (the pin's own processors), never a `yungsextras:` type.
+/// file may name `minecraft:*` (vanilla's features and placement modifiers),
+/// `horizon:*` (the pin's own processors), `neoforge:add_features`, or the one
+/// feature type this port itself registers ([`PILLAR_FEATURE_TYPE`]).
 #[must_use]
 pub fn type_is_decodable(kind: &str) -> bool {
     kind.starts_with("minecraft:")
         || kind.starts_with("horizon:")
         || kind == "neoforge:add_features"
+        || kind == PILLAR_FEATURE_TYPE
+}
+
+/// The registered feature type id for the swamp pillar family, stated in the
+/// flat shipped configured features and registered in `Hooks::register`.
+pub const PILLAR_FEATURE_TYPE: &str = "yungsextras:swamp_pillar";
+
+pub use crate::pillar_templates::{PillarBlock, PillarTemplate};
+
+/// Upstream `STONE_BRICK_SELECTOR` as one cumulative draw: mossy below 0.45,
+/// cracked below 0.90 (0.45 + 0.45), plain stone bricks as the default.
+#[must_use]
+pub fn brick_pick(draw: f32) -> &'static str {
+    if draw < 0.45 {
+        "minecraft:mossy_stone_bricks"
+    } else if draw < 0.90 {
+        "minecraft:cracked_stone_bricks"
+    } else {
+        "minecraft:stone_bricks"
+    }
+}
+
+/// Upstream `STONE_BRICK_STAIRS_SELECTOR`: the mossy stair below a 0.6 draw.
+#[must_use]
+pub fn stairs_pick_mossy(draw: f32) -> bool {
+    draw < 0.6
+}
+
+/// Upstream surface search: walk down while the block is empty and `y > 2`,
+/// landing on the topmost non-air block.
+#[must_use]
+pub fn pillar_surface(origin: [i32; 3], is_empty: &mut dyn FnMut([i32; 3]) -> bool) -> [i32; 3] {
+    let mut pos = origin;
+    while is_empty(pos) && pos[1] > 2 {
+        pos[1] -= 1;
+    }
+    pos
+}
+
+/// Upstream air-depth refusal: at each of the four template corners, the block
+/// 4 below must not be empty (the piece can extend at most 3 down in air).
+#[must_use]
+pub fn pillar_corners_clear(corner: [i32; 3], is_empty: &mut dyn FnMut([i32; 3]) -> bool) -> bool {
+    [corner]
+        .into_iter()
+        .chain([
+            [corner[0], corner[1], corner[2] + 3],
+            [corner[0] + 3, corner[1], corner[2]],
+            [corner[0] + 3, corner[1], corner[2] + 3],
+        ])
+        .all(|c| !is_empty([c[0], c[1] - 4, c[2]]))
+}
+
+/// The embedded pillar template a configured feature's `location` names.
+#[must_use]
+pub fn pillar_template(location: &str) -> Option<&'static PillarTemplate> {
+    crate::pillar_templates::PILLARS
+        .iter()
+        .find(|t| t.location == location)
 }
 
 #[cfg(test)]
@@ -514,7 +574,10 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(files, 29, "json files under data/ (11 + 11 + 1 + 3 + 3)");
+        assert_eq!(
+            files, 36,
+            "json files under data/ (11 + 11 + 1 + 3 + 3 arch/pillar + 3 + 3 + 1 pillar)"
+        );
         assert!(checked >= 60, "only {checked} types checked");
     }
 
@@ -569,12 +632,216 @@ mod tests {
     #[test]
     fn blocked_families_name_their_missing_symbol() {
         let blocked = blocked();
-        assert_eq!(blocked.len(), 10, "ten families carried only");
+        assert_eq!(
+            blocked.len(),
+            9,
+            "nine families carried only (pillar shipped)"
+        );
         for (feature_type, reason) in blocked {
             assert!(reason.contains(feature_type), "{reason}");
             assert!(reason.starts_with("blocked(no FeatureType"), "{reason}");
         }
         assert!(family("yungsextras:swamp_arch").is_some_and(|f| f.shipped));
+        assert!(family("yungsextras:swamp_pillar").is_some_and(|f| f.shipped));
+        assert!(!family("yungsextras:swamp_cubby").expect("cubby").shipped);
         assert!(family("minecraft:template").is_none(), "not ours");
+    }
+
+    #[test]
+    fn pillar_picks_use_upstreams_cumulative_draws() {
+        // SwampFeatureProcessor: mossy below .45, cracked below .90 (cumulative .45+.45).
+        assert_eq!(brick_pick(0.0), "minecraft:mossy_stone_bricks");
+        assert_eq!(brick_pick(0.449), "minecraft:mossy_stone_bricks");
+        assert_eq!(brick_pick(0.45), "minecraft:cracked_stone_bricks");
+        assert_eq!(brick_pick(0.899), "minecraft:cracked_stone_bricks");
+        assert_eq!(brick_pick(0.90), "minecraft:stone_bricks");
+        assert_eq!(brick_pick(0.999), "minecraft:stone_bricks");
+        // Stairs selector: mossy below .6.
+        assert!(stairs_pick_mossy(0.599));
+        assert!(!stairs_pick_mossy(0.6));
+    }
+
+    #[test]
+    fn pillar_surface_walk_and_corner_checks_follow_upstream() {
+        // Air at y>=70, solid shelf top at y=76 is below origin y=80 path: empty above 76.
+        let surface = pillar_surface([16, 80, 0], &mut |p| p[1] >= 77);
+        assert_eq!(surface, [16, 76, 0], "walks down to topmost non-air");
+        let stuck = pillar_surface([16, 3, 0], &mut |_| true);
+        assert_eq!(stuck, [16, 2, 0], "stops at y=2 like upstream (y > 2)");
+        // 4-corner 4-down check: refuse only when a corner cell 4 below is air.
+        let corner = [14, 76, -2];
+        assert!(
+            pillar_corners_clear(corner, &mut |_| false),
+            "all solid below"
+        );
+        assert!(
+            !pillar_corners_clear(corner, &mut |p: [i32; 3]| p == [17, 72, 1]),
+            "east+south corner 4-down air refuses"
+        );
+    }
+
+    #[test]
+    fn pillar_templates_match_the_shipped_nbt_census() {
+        let expected = [
+            (
+                "yungsextras:swamp/pillar/swamp_pillar_0",
+                [4, 7, 4],
+                41usize,
+                12usize,
+                3usize,
+            ),
+            (
+                "yungsextras:swamp/pillar/swamp_pillar_1",
+                [4, 8, 4],
+                45,
+                12,
+                4,
+            ),
+            (
+                "yungsextras:swamp/pillar/swamp_pillar_2",
+                [4, 10, 4],
+                72,
+                12,
+                3,
+            ),
+        ];
+        for (location, size, blocks, gray, light_gray) in expected {
+            let template = pillar_template(location).unwrap_or_else(|| panic!("{location} table"));
+            assert_eq!(template.size, size, "{location} size");
+            assert_eq!(template.blocks.len(), blocks, "{location} block count");
+            assert_eq!(
+                template
+                    .blocks
+                    .iter()
+                    .filter(|b| b.block == "minecraft:gray_stained_glass")
+                    .count(),
+                gray,
+                "{location} gray base cells"
+            );
+            assert_eq!(
+                template
+                    .blocks
+                    .iter()
+                    .filter(|b| b.block == "minecraft:light_gray_stained_glass")
+                    .count(),
+                light_gray,
+                "{location} light-gray cells"
+            );
+            for block in template.blocks {
+                assert!(
+                    block.pos[0] >= 0
+                        && block.pos[1] >= 0
+                        && block.pos[2] >= 0
+                        && block.pos[0] < size[0]
+                        && block.pos[1] < size[1]
+                        && block.pos[2] < size[2],
+                    "{location}: {:?} outside size {size:?}",
+                    block.pos
+                );
+            }
+        }
+        assert!(pillar_template("yungsextras:swamp/pillar/nope").is_none());
+        assert!(pillar_template("yungsextras:swamp/arch/swamp_arch_0").is_none());
+    }
+
+    fn shipped_pillar_features() -> Vec<(PathBuf, String)> {
+        let dir = root().join("data/yungsextras/worldgen/feature/swamp/pillars");
+        files_under(&dir)
+            .into_iter()
+            .map(|p| {
+                let text = fs::read_to_string(&p).expect("pillar feature reads");
+                (p, text)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn shipped_pillars_use_the_registered_feature_type_flat() {
+        let pillars = shipped_pillar_features();
+        assert_eq!(pillars.len(), 3, "shipped pillar features");
+        let mut locations = Vec::new();
+        for (path, text) in &pillars {
+            assert_eq!(
+                values_of(text, "type").first().copied(),
+                Some(PILLAR_FEATURE_TYPE),
+                "{path:?}"
+            );
+            assert!(
+                !text.contains("\"config\""),
+                "{path:?} keeps the nested 1.21.1 config wrapper; the registered type decodes flat"
+            );
+            let location = values_of(text, "location");
+            assert_eq!(location.len(), 1, "{path:?}: one location");
+            let location = location[0];
+            assert!(
+                location.starts_with("yungsextras:swamp/pillar/"),
+                "{location}"
+            );
+            let relative = location.strip_prefix("yungsextras:").expect("ours");
+            assert!(
+                root()
+                    .join("data/yungsextras/structure")
+                    .join(format!("{relative}.nbt"))
+                    .is_file(),
+                "{path:?}: {location} has no template"
+            );
+            assert!(pillar_template(location).is_some(), "{location} table");
+            locations.push(location.to_owned());
+        }
+        locations.sort();
+        assert_eq!(
+            locations,
+            [
+                "yungsextras:swamp/pillar/swamp_pillar_0",
+                "yungsextras:swamp/pillar/swamp_pillar_1",
+                "yungsextras:swamp/pillar/swamp_pillar_2"
+            ]
+        );
+    }
+
+    #[test]
+    fn shipped_pillar_chains_keep_upstream_without_rng_initializer() {
+        let dir = root().join("data/yungsextras/worldgen/placed_feature/swamp/pillars");
+        let shipped = files_under(&dir);
+        assert_eq!(shipped.len(), 3, "shipped pillar chains");
+        for path in shipped {
+            let text = fs::read_to_string(&path).expect("placed pillar reads");
+            assert!(
+                !text.contains("rng_initializer"),
+                "{path:?} names the unregistrable placement modifier"
+            );
+            assert_eq!(
+                values_of(&text, "type"),
+                vec![
+                    "minecraft:rarity_filter",
+                    "minecraft:in_square",
+                    "minecraft:heightmap",
+                    "minecraft:biome"
+                ],
+                "{path:?}"
+            );
+            assert_eq!(values_of(&text, "chance"), vec!["1400"], "{path:?}");
+            assert_eq!(
+                values_of(&text, "heightmap"),
+                vec!["WORLD_SURFACE_WG"],
+                "{path:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn shipped_pillar_modifier_lists_exactly_the_shipped_chains() {
+        let path = root().join("data/yungsextras/neoforge/biome_modifier/swamp_pillars.json");
+        let text = fs::read_to_string(&path).expect("pillar modifier reads");
+        let ids = values_of(&text, "features");
+        assert_eq!(ids.len(), 3, "three pillar ids: {ids:?}");
+        for id in &ids {
+            assert!(id.starts_with("yungsextras:swamp/pillars/"), "{id}");
+        }
+        assert_eq!(values_of(&text, "step"), vec!["surface_structures"]);
+        assert_eq!(
+            values_of(&text, "biomes"),
+            vec!["#yungsextras:has_structure/swamp_structures"]
+        );
     }
 }

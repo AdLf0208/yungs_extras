@@ -1,20 +1,201 @@
 //! YUNG's Extras — the one `impl Hooks` at the crate root.
 //!
-//! The mod has no hook: its pieces are placed by the world generation, from data
-//! (`data/yungsextras/worldgen/`, `data/yungsextras/neoforge/biome_modifier/`),
-//! and its 62 templates are read by the game's own template reader. Nothing in
-//! this slice registers a block, an item, an entity or a structure type, so the
-//! `impl Hooks` below is empty on purpose.
+//! The swamp arch family is placed by the world generation from data
+//! (`data/yungsextras/worldgen/`, `data/yungsextras/neoforge/biome_modifier/`).
+//! The swamp pillar family additionally registers a native feature type
+//! (`yungsextras:swamp_pillar`): its placer replays upstream
+//! `SwampPillarFeature` — surface walk, four-corner air-depth refusal,
+//! centred template, then `SwampFeatureProcessor` — over the embedded
+//! template tables in `src/pillar_templates.rs` (generated from the shipped
+//! `.nbt` files by `tools/gen_pillar.py`), because `FeatureContext` has no
+//! template loader. Nothing registers a block, an item or an entity.
 //!
-//! `src/runtime.rs` is the port's catalogue: what the jar registers, what the
-//! pin can place, and the tests that prove the carried files and the catalogue
-//! agree.
+//! `src/runtime.rs` is the port's catalogue and pure pillar rules; this file
+//! is only the registration and the world-facing placer.
+pub mod pillar_templates;
 pub mod runtime;
 
-use mod_api::{self, Hooks};
+use mod_api::{
+    BlockKey, BlockUpdateFlags, DatapackField, DatapackFieldKind, DatapackValue, FeatureContext,
+    FeatureError, FeatureType, Hooks, Registrar, RegistrationContext,
+};
+use std::collections::HashMap;
 
 #[derive(Default)]
 struct Mod;
 
+/// The swamp pillar placer: stateless apart from the block keys resolved at
+/// registration. Deterministic for a given seed, origin, config and draws.
+struct PillarPlacer {
+    keys: HashMap<&'static str, BlockKey>,
+}
+
+const PILLAR_OUTPUTS: &[&str] = &[
+    "minecraft:stone_bricks",
+    "minecraft:mossy_stone_bricks",
+    "minecraft:cracked_stone_bricks",
+    "minecraft:stone_brick_stairs",
+    "minecraft:mossy_stone_brick_stairs",
+];
+
+const FACINGS: [&str; 4] = ["north", "south", "west", "east"];
+
+impl PillarPlacer {
+    fn state(
+        &self,
+        context: &mut dyn FeatureContext,
+        block: &str,
+        props: &[(&str, &str)],
+    ) -> Option<mod_api::BlockState> {
+        let key = *self.keys.get(block)?;
+        if props.is_empty() {
+            Some(context.state(key))
+        } else {
+            Some(context.state_with(key, props))
+        }
+    }
+
+    fn set(
+        &self,
+        context: &mut dyn FeatureContext,
+        pos: [i32; 3],
+        block: &str,
+        props: &[(&str, &str)],
+    ) -> bool {
+        let Some(state) = self.state(context, block, props) else {
+            return false;
+        };
+        let flags = BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS;
+        context.set_block(pos, state, flags)
+    }
+
+    /// Upstream fill-down predicate, as the context can answer it: air, or a
+    /// liquid block (water/lava by metadata name). Replaceable non-fluid
+    /// blocks (tall grass and the like) are the recorded residue.
+    fn fillable(&self, context: &mut dyn FeatureContext, pos: [i32; 3]) -> bool {
+        let Some(state) = context.block(pos) else {
+            return false;
+        };
+        if context.is_air(state) {
+            return true;
+        }
+        context
+            .metadata()
+            .name(state.block())
+            .is_ok_and(|name| name == "minecraft:water" || name == "minecraft:lava")
+    }
+}
+
+impl FeatureType for PillarPlacer {
+    fn place(
+        &self,
+        context: &mut dyn FeatureContext,
+        origin: [i32; 3],
+    ) -> Result<bool, FeatureError> {
+        let Some(DatapackValue::Text(location)) = context.config().get("location").cloned() else {
+            return Ok(false);
+        };
+        let Some(template) = runtime::pillar_template(&location) else {
+            return Ok(false);
+        };
+        let is_empty = |context: &mut dyn FeatureContext, pos: [i32; 3]| {
+            context.block(pos).is_some_and(|s| context.is_air(s))
+        };
+        let surface = runtime::pillar_surface(origin, &mut |pos| is_empty(context, pos));
+        let corner = [
+            surface[0] - template.size[0] / 2,
+            surface[1],
+            surface[2] - template.size[2] / 2,
+        ];
+        if !runtime::pillar_corners_clear(corner, &mut |pos| is_empty(context, pos)) {
+            return Ok(false);
+        }
+        let at = |rel: [i32; 3]| [corner[0] + rel[0], corner[1] + rel[1], corner[2] + rel[2]];
+        // Phase 1: place the template as authored (Rotation/Mirror NONE).
+        let mut placed = false;
+        for block in template.blocks {
+            placed |= self.set(context, at(block.pos), block.block, block.props);
+        }
+        // Phase 2: SwampFeatureProcessor, in upstream order.
+        for block in template
+            .blocks
+            .iter()
+            .filter(|b| b.block == "minecraft:gray_stained_glass")
+        {
+            let pos = at(block.pos);
+            let pick = runtime::brick_pick(context.random().next_float());
+            placed |= self.set(context, pos, pick, &[]);
+            let mut below = [pos[0], pos[1] - 1, pos[2]];
+            while self.fillable(context, below) {
+                let fill_pick = runtime::brick_pick(context.random().next_float());
+                placed |= self.set(context, below, fill_pick, &[]);
+                below[1] -= 1;
+            }
+        }
+        for block in template
+            .blocks
+            .iter()
+            .filter(|b| b.block == "minecraft:light_gray_stained_glass")
+        {
+            let mossy = runtime::stairs_pick_mossy(context.random().next_float());
+            let facing = FACINGS[(context.random().next_int_bound(4).max(0) as usize) % 4];
+            let id = if mossy {
+                "minecraft:mossy_stone_brick_stairs"
+            } else {
+                "minecraft:stone_brick_stairs"
+            };
+            let props: [(&str, &str); 4] = [
+                ("facing", facing),
+                ("half", "bottom"),
+                ("shape", "straight"),
+                ("waterlogged", "false"),
+            ];
+            placed |= self.set(context, at(block.pos), id, &props);
+        }
+        for block in template
+            .blocks
+            .iter()
+            .filter(|b| b.block == "minecraft:stone_bricks")
+        {
+            let pick = runtime::brick_pick(context.random().next_float());
+            placed |= self.set(context, at(block.pos), pick, &[]);
+        }
+        for block in template
+            .blocks
+            .iter()
+            .filter(|b| b.block == "minecraft:stone_brick_stairs")
+        {
+            let id = if runtime::stairs_pick_mossy(context.random().next_float()) {
+                "minecraft:mossy_stone_brick_stairs"
+            } else {
+                "minecraft:stone_brick_stairs"
+            };
+            placed |= self.set(context, at(block.pos), id, block.props);
+        }
+        Ok(placed)
+    }
+}
+
 #[mod_api::horizon_mod]
-impl Hooks for Mod {}
+impl Hooks for Mod {
+    fn register(&self, registrar: &mut dyn Registrar, _context: &RegistrationContext) {
+        let mut keys: HashMap<&'static str, BlockKey> = HashMap::new();
+        for id in PILLAR_OUTPUTS {
+            keys.insert(id, registrar.block_key(id));
+        }
+        for template in pillar_templates::PILLARS {
+            for block in template.blocks {
+                keys.entry(block.block)
+                    .or_insert_with(|| registrar.block_key(block.block));
+            }
+        }
+        registrar.register_feature_type(
+            "swamp_pillar",
+            vec![DatapackField::required(
+                "location",
+                DatapackFieldKind::Identifier,
+            )],
+            PillarPlacer { keys },
+        );
+    }
+}

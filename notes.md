@@ -489,12 +489,15 @@ than silently omitted.
    was found in the saved region files and read back with `ctl blocks` (12 body bricks,
    0 markers, 6 leg bricks), with the unmodded game at 0/0/0 and an inverted selftest
    `EXIT:1`. The earlier `/place feature` proof remains as the direct-feature leg.
-2. **Ten families place nowhere.** Their templates are `/place template`-able and a
-   hand-placed `well_lg` is measured at 251 blocks, but nothing generates them. Recorded
-   as `blocked(no FeatureType registration for yungsextras:<family>)` in `blocked()` and
-   in these notes; the resume condition is an SDK `FeatureType` (or an equivalent "place
-   this template at the origin" registration) plus `PlacementModifierType` for
-   `rng_initializer`.
+2. **Nine families place nowhere (updated 2026-12-15).** `swamp_pillar` now places
+   through a registered `FeatureType` (see the featuretypegate slice below); the
+   other nine templates are `/place template`-able and a hand-placed `well_lg` is
+   measured at 251 blocks, but nothing generates them. Recorded as
+   `blocked(no FeatureType registration for yungsextras:<family>)` in `blocked()` and
+   in these notes; for cubby/double_arch/church/ogre the resume condition is the
+   same placer shape gated per family, for the desert families their own
+   radius/sand/depth/computed-id semantics. `rng_initializer` still has no
+   placement-modifier registration at the pin and is dropped from shipped chains.
 3. **No `rng_initializer`, no offset-block terrain checks** (deviations 1 and 2).
 4. **The wells' markers stay glass.** Their `brown`/`yellow_stained_glass` markers are
    replaced by `DesertWellProcessor` (suspicious sand + the mod's archaeology table); a
@@ -797,3 +800,103 @@ control refuses the id (`Can't find element ... in registry
 `SELFTEST=1` inverts the parsed count and must FAIL EXIT:1. Fits the data tier
 with a code half only if FeatureType registration is required — state that in the
 brief; do not grow scope beyond the one gated family.
+
+## FeatureType gate slice — swamp_pillar registers and places (2026-12-15)
+
+**Skills:** superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+Gate-first evidence: `ports/_shared/evidence/yungsextras/featuretypegate/gate.log`
+(written before any code edit; queue 5/5 local + 15 waiting, no orphan lease;
+ledger content/data, Tier R forwarded compiles / Tier L proof legs). TDD red
+forwarded first (`sdk-test-red.log` EXIT:101, 17 errors naming the missing pillar
+API), then green: **17 unit tests passed** (11 baseline intact + 6 new: pick
+boundaries, surface/corner rules, template census vs .nbt counts, flat shipped
+JSON, chain without rng_initializer, modifier listing).
+
+**Family table (carried census).** All families: nested 1.21.1 configured
+`{type, config:{location[,radius]}}`, placed chain `[rarity_filter, in_square,
+heightmap, biome, rng_initializer]`. swamp_arch 11 (2400, shipped earlier via
+minecraft:template); **swamp_pillar 3 (1400) — gated and landed here**;
+swamp_cubby 8 (2000, same surface logic + candle processor — next); swamp_double_
+arch 22 (2400), swamp_church 1 (3000, 13x13x5), swamp_ogre 1 (3000) — Location,
+own surface logic, stay blocked; desert_well 9+radius (1200, sand test + 6-below +
+loot processor), desert_obelisk 4 (700), desert_ruins_0/giant_torch/chillzone
+1-each Computed (1000/700/1000) — stay blocked rows with those exact blockers.
+
+**Surface cites.** `trait FeatureType::place(&self, context, origin)` and
+`FeatureContext` (config/state/state_with/is_air/block/block_in_tag/
+ensure_can_write/set_block NEIGHBORS|CLIENTS only/height/random; dimension and
+biome unbacked None, block_entity unbacked false) —
+`ports/_shared/sdk/7ec3f5b/crates/horizon-mod-vocab/src/world/feature_type.rs`.
+`Registrar::register_feature_type(name, Vec<DatapackField>, ty)` —
+`.../src/parts/features.rs`; decode removes `type` and decodes the flat rest
+against the schema (`decode_feature_config`), so shipped JSON is flat with a
+required Identifier `location`. Pin handler + Pillar test example:
+`crates/horizon-client/src/game/modding/native_feature_types.rs` (+ tests.rs).
+**No template loader exists on FeatureContext** — substituted by generated
+const tables (`tools/gen_pillar.py`, `--check` 8/8). Placement-modifier
+registration for `rng_initializer`: **absent** (zero grep hits in vocab/api;
+pin `placement.rs` is a fixed engine enum) — dropped from shipped chains, the
+accepted arch deviation. Upstream pillar logic read this slice from the public
+repo (clone deleted after): walk down air while y>2, 4-corner 4-down refusal,
+centred template, then SwampFeatureProcessor (cumulative .45/.90 brick pick,
+.6 stairs pick, light-gray random facing, gray fill-down).
+
+**What landed (one family only).** `Hooks::register` resolves block keys and
+registers `yungsextras:swamp_pillar`; `PillarPlacer` replays the upstream rules
+over `src/pillar_templates.rs` (3 templates, 41/45/72 blocks from the shipped
+.nbt palette/blocks). Shipped data: 3 flat configured + 3 placed (rarity 1400,
+no rng_initializer) + `swamp_pillars.json` biome modifier (surface_structures,
+swamp tag). `blocked()` now returns 9. Deviations: rng_initializer dropped;
+fill-down replaceable = air/water/lava (non-fluid replaceables excluded);
+campfire block entities (pillar_2 only, empty) place as block state only
+(context block_entity unbacked); flags NEIGHBORS|CLIENTS instead of upstream 2.
+
+**In game on 0.2.2 bytes (released launcher 0.2.110 primary, EXIT:0, no
+override line; forwarded attempt EXIT:127 logged).** `/place feature
+yungsextras:swamp/pillars/swamp_pillar_0 16 80 0` parsed: body **29 blocks,
+0 gray, 0 light-gray, 0 foreign**, base row **12 stone-brick, 0 gray** —
+PASS EXIT:0 (`e2e-pillar.log`). Unmodded control parsed refusal
+`Can't find element 'yungsextras:swamp/pillars/swamp_pillar_0' in registry
+'minecraft:worldgen/feature'` — FAIL EXIT:1. SELFTEST FAIL EXIT:1 naming
+observed 29. Recut legs same bytes: `e2e.sh` PASS (62/62, well 251/0);
+feature-blocks PASS (arch 15 body, 0 non-brick, 0 marker, leg 6);
+decoration PASS at **-1227,74,-850: 12 body bricks, 0 markers, 8 leg bricks**
+(draw shift from the added pillar features; previous run was 12/0/6 at
+-1127,67,-487). This is a /place proof for pillar; natural pillar generation
+is not claimed (placer runs in generation by the same decode path, unforced).
+
+**Package.** 0.2.1 (70,404 B, 27d52875...) -> **0.2.2, 79,782 B, sha256
+`3d5c9d54da3e0c310057aaada63eddd1c873dade83989f25d5b795cb59f5c21d`, 107 entries**,
+built byte-identical x2 forwarded. Ladder: unit 17, clippy 0, fmt clean
+(one scoped-local fmt write after a logged forwarded --check failure;
+generated tables carry `#[rustfmt::skip]`), check/fits full-7ec3f5b EXIT:0,
+verify-sdk-package 1/1 EXIT:0. Version 0.2.2 verified unused via registry API
+(GitLab main lists only 0.2.0; 0.2.1 published per publisher #2245).
+
+### Changelog (0.2.2)
+
+> **0.2.2 — swamp_pillar places through a registered FeatureType.** The pin now
+> exposes FeatureType registration, so the port registers
+> yungsextras:swamp_pillar and ships the family's 3 flat configured features,
+> placed chains (rarity 1400) and a biome modifier. The placer replays the
+> upstream surface walk, four-corner air-depth refusal, centred template and
+> marker processing over generated template tables. Verified in game:
+> /place feature parsed 29 body blocks with 0 gray markers, 0 light-gray
+> markers and 0 foreign blocks, base row 12 stone-brick blocks; unmodded
+> control refuses the id; the arch and 62-template legs stay green. The
+> other nine families remain carried-only. Package 79,782 B, sha256
+> 3d5c9d54da3e0c310057aaada63eddd1c873dade83989f25d5b795cb59f5c21d.
+
+## Next slice
+
+Gate swamp_cubby (8 templates, chance 2000, corner offset -2,0,-1) on the same
+placer: add the candle processor branch (8-colour list,
+candles=nextInt(4)+1, lit=nextFloat<.1) and cobblestone passthrough, shipped
+flat configured/placed under swamp/cubbies, modifier listing 8. Gap line: notes
+Gaps 2 (nine families place nowhere; cubby is the same-shape next family).
+Assertion: `/place feature yungsextras:swamp/cubbies/swamp_cubby_0` parsed
+blocks with 0 gray, 0 light-gray, 0 green_candle, 0 foreign (cobblestone and
+candle colours are the expected family set, named per colour), unmodded
+control parsed refusal exact, `SELFTEST=1` FAIL EXIT:1 naming observed counts;
+pillar/arch/decoration legs green same run. Stay one family.
