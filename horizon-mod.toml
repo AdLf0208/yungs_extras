@@ -19,7 +19,7 @@ name = "YUNG's Extras"
 # The port's own version, not the original mod's 1.21.1-NeoForge-5.1.1: a
 # resubmission is always a new version, and this is the first publication of the
 # SDK package.
-version = "0.2.0"
+version = "0.2.1"
 description = """YUNG's Extras' scattered decoration for Horizon: six swamp pieces (arches, double arches, pillars, cubbies, a church and an ogre) and five desert pieces (wells, obelisks, ruins, a giant torch and a chillzone), each a structure template placed by a feature. The pin has no surface for a mod to register a feature type, so the swamp arch family (11 templates) is carried as vanilla `minecraft:template` configured features with a data processor list that runs the mod's own marker-block processing, and the other ten families are carried as content only with their placement recorded as blocked: their feature types (`yungsextras:desert_well`, `yungsextras:swamp_cubby`, ...) and the mod's `yungsextras:rng_initializer` placement modifier cannot be named at 26.3. All 62 templates ship, so every piece can be placed by hand with `/place template`; only the arches generate in a swamp."""
 authors = ["YUNGNICKYOUNG (upstream)", "Acarii (upstream)", "AdLf0208"]
 # A native mod: Rust in src/, compiled by the launcher against the game build
@@ -40,5 +40,5 @@ issues = "https://github.com/yungnickyoung/YUNGs-Extras/issues"
 
 [native]
 game = "26.3"
-horizon = "0b14f8acfd97fa2c750e42795249dcc981178ca4"
+horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

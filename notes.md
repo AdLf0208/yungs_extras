@@ -405,10 +405,90 @@ held. Cleared from `y=74`; the selftest now fails at the intended assertion. It 
 recorded here because a selftest that passes for the wrong reason is the exact failure
 this gate exists to prevent.
 
+## Evidence-only parity slice — the placed arch's blocks (2026-11-25)
+
+**Skills:** superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+**Route (manifest checked first).** `horizon-mod.toml` is a **native mod** pinned to
+`horizon = 0b14f8ac…` / mixins `e59da909…`; the wave pin is `0a875da…` and the current
+`ports/tools/launcher-game.sh` has `SDK_PIN=0a875da…`, so its `check_pins` refuses this
+manifest (exit 5). The pin is **not** changed: the leg uses that tool's previously exported
+launcher game (`~/.cache/horizon-e2e/0b14f8a/yungsextras/`), whose embedded
+`horizon-native-mods/yungsextras/horizon-mod.toml` is byte-identical to this tree's
+(sha256 `884bf76e…c73a`), with the pin-matched Nightly resources through
+`RES`/`HORIZON_RES` (`…/versions/nightly-2026-11-18-0b14f8a/.local/horizon-client/26.3`,
+which has `block-tags.json`; the default prepared root does not). Both build and game
+legs run through `ports/tools/build-slot.sh` as foreground, blocking leases. No fresh
+native build was attempted, so the SDK-runtime outage does not apply to this leg.
+
+**Gate before coding.** The static command root is
+`horizon/crates/horizon-client/src/game/commands/place.rs:82-104` (`placeFeature`);
+the live probe `tools/probe-feature-gate.sh` on the launcher game answered verbatim
+`{"chat":["Placed \"yungsextras:swamp/arches/swamp_arch_0\" at 16, 80, 0"],"ok":true}`
+and `ctl blocks` read back 15 body / 6 leg blocks — `/place feature` and the parsed
+block read are both exercisable in game. Evidence: `e2e-feature-gate.log`.
+
+**Red, then green, then counterfactual** — `tools/e2e-feature-blocks.sh`, all logs in
+`ports/_shared/evidence/yungsextras-e2e/`:
+
+| Leg | Verbatim verdict | `EXIT:` |
+|---|---|---|
+| `e2e-feature-blocks-control.log` (unmodified game) | `FAIL: place feature did not run ('Can't find element 'yungsextras:swamp/arches/swamp_arch_0' in registry 'minecraft:worldgen/feature'')` | 1 |
+| `e2e-feature-blocks.log` (modded) | `parsed arch body: 15 blocks, 0 non-brick, 0 marker, top='minecraft:chiseled_stone_bricks'` / `parsed arch leg:  6 blocks, 0 non-brick` / `PASS: /place feature placed the arch; 15 parsed body blocks (0 markers, 0 foreign), 6 parsed leg blocks; the counterfactual leg was not run in this invocation` | 0 |
+| `e2e-feature-blocks-counterfactual.log` (vanilla skull template) | `vanilla template leg blocks (raw): {"blocks":[],"counts":{},"from":[14,77,0],"to":[18,79,0]}` / `counterfactual: the vanilla template left 0 stone-brick blocks under it` | 0 |
+| `e2e-feature-blocks-selftest.log` (inverted false claim) | `FAIL: SELFTEST: the false claim failed as required (a vanilla template left 0 stone-brick blocks in the leg)` | 1 |
+
+The assertion can fail in three independent ways: the feature id is absent (control),
+the body contains a marker or a foreign block, or the filled-down leg disappears
+(vanilla counterfactual). Both raw `ctl blocks` replies are kept in the green log.
+
+Two harness defects were found and fixed while writing this leg: the `ctl command`
+reply's chat text contains **escaped** quotes (`Placed \"…\"`), so the first green run
+failed on a literal string match; and the first PASS line claimed the counterfactual
+had run in an invocation where it had not. Both were corrected before the legs above
+were re-run.
+
+**Package unchanged (evidence-only).** `yungsextras.hmod` is still **70,404 B**, sha256
+`28da290a7bff9efe572e46dc89394b8f178f027842f29a0f29ebdc9160f83b5f`, **99 entries**;
+manifest and `Cargo.toml` still say `0.2.0`. No repack, no version bump, no
+`[[versions]]` record, no registry/PR call. `verify-sdk-package.py yungsextras` →
+`1/1 package(s) verified`; `check-e2e-logs.py yungsextras-e2e --strict` →
+`logs=8 ok=8 missing-exit=0 bad-exit=0`.
+
+**Second-build `fits` is unavailable this slice, not green.** The inherited
+`sdk-fits.log` has the one line at the package's own pin (`0b14f8a  made for`,
+`FITS_EXIT:0`). A fresh `cargo horizon-mod fits yungsextras.hmod --build
+0a875da91dbb0fdcb7ba8c42c11341aa229af51a` was attempted inside a slot and exited **2**:
+`error: game build 0a875da… has no signed SDK (release sdk-0a875da…): … status code 404`
+(`sdk-fits-other.log`) — the GitHub outage in `var/autopilot/SDK-OUTAGE.md`. The package
+bytes are unchanged, so this does not weaken the inherited gate; it is recorded rather
+than silently omitted.
+
+### Coverage table (jar family → in-game coverage)
+
+| Family (jar `type`) | Coverage |
+|---|---|
+| `yungsextras:swamp_arch` (11 templates) | **tested** — `e2e-feature-blocks` gate/parsed blocks: 15 body blocks, 0 `gray_stained_glass`, 0 non-brick, 6 filled leg blocks; control/counterfactual/selftest red. **The biome-decoration path is now tested too** (2026-11-25 slice below): `/pregen` generated a real arch at `-1127,67,-487` (12 body bricks, 0 markers, 6 leg bricks) through biome modifier → feature sorter → decoration, with the unmodded game at 0/0/0 and the inverted selftest red. |
+| `yungsextras:swamp_double_arch` (22) | `blocked(no FeatureType registration for yungsextras:swamp_double_arch)` |
+| `yungsextras:swamp_cubby` (8) | `blocked(no FeatureType registration for yungsextras:swamp_cubby)` |
+| `yungsextras:swamp_pillar` (3) | `blocked(no FeatureType registration for yungsextras:swamp_pillar)` |
+| `yungsextras:swamp_church` (1) | `blocked(no FeatureType registration for yungsextras:swamp_church)` |
+| `yungsextras:swamp_ogre` (1) | `blocked(no FeatureType registration for yungsextras:swamp_ogre)` |
+| `yungsextras:desert_well` (9) | `blocked(no FeatureType registration for yungsextras:desert_well)` — its `well_lg` template places 251 blocks by hand (`e2e-launcher.log`), its feature id places none |
+| `yungsextras:desert_obelisk` (4) | `blocked(no FeatureType registration for yungsextras:desert_obelisk)` |
+| `yungsextras:desert_ruins_0` (1) | `blocked(no FeatureType registration for yungsextras:desert_ruins_0)` |
+| `yungsextras:desert_giant_torch` (1) | `blocked(no FeatureType registration for yungsextras:desert_giant_torch)` |
+| `yungsextras:desert_chillzone` (1) | `blocked(no FeatureType registration for yungsextras:desert_chillzone)` |
+| 62 carried `.nbt` templates | **tested** — all 62 `/place template`d with ≥1 block (`e2e-launcher.log`) |
+| 3 desert loot tables, 3 biome tags | carried byte-identically; no in-game loot/tag assertion yet (not a feature family) |
+
 ## Gaps
 
-1. **The generated arch is not asserted** (above): the descriptor and processors are
-   measured through `/place feature`, the decoration path is not.
+1. **RESOLVED 2026-11-25 (evidence-only slice below).** The biome decoration path is now
+   proven in game: `/pregen start 800 circle <located swamp>` generated a real arch that
+   was found in the saved region files and read back with `ctl blocks` (12 body bricks,
+   0 markers, 6 leg bricks), with the unmodded game at 0/0/0 and an inverted selftest
+   `EXIT:1`. The earlier `/place feature` proof remains as the direct-feature leg.
 2. **Ten families place nowhere.** Their templates are `/place template`-able and a
    hand-placed `well_lg` is measured at 251 blocks, but nothing generates them. Recorded
    as `blocked(no FeatureType registration for yungsextras:<family>)` in `blocked()` and
@@ -520,3 +600,200 @@ this gate exists to prevent.
 > false claim (`E2E EXIT:1`). The biome-placed arch is not asserted (rarity 2400 — see
 > Gaps). Two packaging-shape defects in this port were found by that run and fixed before
 > publication (see "Defects the in-game leg caught").
+
+## Evidence-only slice — the biome-decoration chain (2026-11-25)
+
+**Skills:** superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (loaded; no Rust change in this evidence-only slice)
+
+**Route (manifest checked first).** `horizon-mod.toml` is a **native mod** pinned to
+`horizon = 0b14f8acfd97fa2c750e42795249dcc981178ca4` / mixins `e59da909…`, while the
+wave pin is `0a875da91dbb…` and `launcher-game.sh` has `SDK_PIN=0a875da…`; its
+`check_pins` refuses this manifest (exit 5). **The pin is not changed.** This leg uses
+the byte-identical exported launcher game at
+`~/.cache/horizon-e2e/0b14f8a/yungsextras/` (its `native-mods.json` names
+`yungsextras 0.2.0`, horizon `0b14f8ac…`, mixins `e59da909…`) and the unmodded
+control game at `~/.cache/horizon-e2e/0b14f8a/control/`, both with the pin-matched
+Nightly `2026-11-18-0b14f8a` 26.3 root (`RES`/`HORIZON_RES`, which has
+`block-tags.json`). No fresh native build was attempted, so the SDK-runtime outage
+does not apply. Every leg ran through `ports/tools/build-slot.sh` as a foreground,
+blocking lease; `BUILD_LOCAL=1` per step.
+
+**Gate before coding.** `tools/probe-decoration-gate.sh` launched the exported game
+with `--pregen` and printed the raw replies (`e2e-decoration-gate.log`, `EXIT:0`):
+
+```
+REPLY locate: {"chat":["The nearest minecraft:swamp is at [-746, 71, -608] (979 blocks away)"],"ok":true}
+REPLY pregen-status: {"chat":["No pregeneration is running"],"ok":true}
+REPLY forceload-query: {"chat":["No force loaded chunks were found in minecraft:overworld"],"ok":true}
+REPLY help-pregen: {"chat":["/pregen start <radius> [square|circle]","/pregen pause","/pregen continue","/pregen cancel","/pregen status"],"ok":true}
+```
+
+So a forcing route **exists**: `/locate biome minecraft:swamp` + `/pregen start`
+(generation in vanilla's decoration order). No `blocked(no-decoration-force-command)`.
+
+**Red, green, differential, selftest** — `tools/e2e-decoration.sh` with
+`tools/find-generated-arch.py` (harness-only: it scans the SAVED region files for a
+chunk whose palette contains the distinctive crown `chiseled_stone_bricks`; every
+assertion is made in game with parsed `ctl blocks`). All logs in
+`ports/_shared/evidence/yungsextras-e2e/`:
+
+| Leg | Verbatim verdict / measurement | `EXIT:` |
+|---|---|---|
+| modded (`e2e-decoration.log`) | `PASS: generated arch at -1127,67,-487: 12 body bricks (>=8), 0 markers (=0), 6 leg bricks (>=3)` | 0 |
+| unmodded control (`e2e-decoration-control.log`) | `PASS: unmodded game at the generated arch's coordinates: 0 body bricks, 0 markers, 0 leg bricks (all 0)` | 0 |
+| inverted selftest (`e2e-decoration-selftest.log`) | `FAIL: SELFTEST: the false claim failed as required (unmodded game left 0 stone-brick body blocks, expected >=8)` | 1 |
+
+The modded leg first located a swamp (`[-753, 63, -605]`), then
+`Pregenerating 7845 chunks of minecraft:overworld: a circle of radius 800 around -753 -605`;
+the biome modifier added the 11 arch chains to a `surface_structures` step; 6 candidate
+chunks had a chiseled-stone-brick palette entry and the second one
+(`-1127,67,-487`) satisfied all three parsed assertions. Its raw body reply carried
+`minecraft:chiseled_stone_bricks ×1`, mossy/cracked/plain bricks and slabs/stairs, **no**
+`gray_stained_glass`; the raw leg reply carried six filled stone-brick-family blocks.
+The unmodded game at the *same* coordinates read only water (5 body, 15 leg), i.e. 0
+for each asserted family — so the assertion can fail in three independent ways
+(feature not in the biome, marker survives, or leg not filled down).
+
+One harness defect was found and fixed while writing this leg: the first control
+invocation omitted `CONTROL=1`, so it re-ran the modded-style generation on the
+unmodded game and correctly failed (`FAIL: no generated arch with >=8 body bricks, 0
+markers and >=3 leg bricks in 3 candidate chunks`, `EXIT:1`). Re-run with the flag it
+answered the intended differential above. The earlier `ctl blocks` shape (5×6×1 body
+topped by the crown, three-row leg) is reused verbatim from the `/place feature` leg.
+
+**Package unchanged (evidence-only).** `yungsextras.hmod` is still **70,404 B**, SHA-256
+`28da290a7bff9efe572e46dc89394b8f178f027842f29a0f29ebdc9160f83b5f`, **99 entries**;
+manifest and `Cargo.toml` still say `0.2.0`. No repack, no version bump, no
+`[[versions]]` record, no registry/PR call. `verify-sdk-package.py yungsextras` →
+`1/1 package(s) verified`; `check-e2e-logs.py yungsextras-e2e --strict` →
+`logs=12 ok=12 missing-exit=0 bad-exit=0`, exit 0.
+
+**`fits` at the other build is unavailable this slice, as before.** The inherited
+`sdk-fits.log` has the one line at the package's own pin (`0b14f8a  made for`,
+`FITS_EXIT:0`); a fresh `cargo horizon-mod fits … --build 0a875da…` was already
+measured exit 2 (`… has no signed SDK … 404`, `sdk-fits-other.log`, GitHub outage in
+`var/autopilot/SDK-OUTAGE.md`). The bytes are unchanged, so the inherited gate stands.
+
+**What it still cannot prove:** the generated arch's *exact position and variant draw*
+against a NeoForge 1.21.1 oracle (none on this box), and the ten carried families (still
+`blocked(no FeatureType registration …)`). The `rng_initializer` deviation and the two
+omitted terrain checks are unchanged.
+
+## Recut slice — 0b14f8a to 7ec3f5b, version 0.2.1 (2026-12-15)
+
+**Skills:** superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+Recut-only slice (oldest-untouched queue repopulation): no behaviour change, no scope
+growth. Evidence in `ports/_shared/evidence/yungsextras/repin-7ec3f5b/` (gate log
+written before any leg ran) plus canonical copies in
+`ports/_shared/evidence/yungsextras-e2e/` named `*-7ec3f5b-recut*.log`.
+
+**Queue and placement.** `build-slot.sh status` first: 5/5 local slots running, 9-17
+waiting, no yungsextras orphan lease to adopt. Tier R: compile steps forwarded first
+with `BUILD_LOCAL` unset and bare PATH (`cargo horizon-mod`); launcher forwarded
+attempt logged (`EXIT:127`, relative-path class), then scoped-local proof legs with
+`HORIZON_LAUNCHER_OVERRIDE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite/ports/_shared/bin/launcher-pinbuilt-7ec3f5b/horizon-launcher`
+(override line in `launcher-build.log`; game `native-7ec3f5b-583e67d29f25`,
+yungsextras 0.2.1, left_out=[]).
+
+**Repin audit first (logged before any edit, `repin-audit.log` EXIT:0).** Crosses two
+retired pins 0b14f8a -> 11cd443 (not built) -> 7ec3f5b46c2cd06bff377e8080bffef3e7edff19.
+Section census: hooks 749->819->854, traits 215->231->244, handles 1765->1930->2031,
+functions 63->68->70, types 1647->1834->1934, behaviours 2->3->3, macros/parts/
+capabilities unchanged; **0 removals in every section on both hops**. All 7 frozen
+`uses.json` entries present-identical (same hash) at all three pins
+(`capability:registries`, `handle:Config::new`, `macro:horizon_mod`, `trait:Hooks`,
+`type:Config`, `type:Config.kind`, `type:ConfigKind`); none changed or absent.
+Enumerated breaking subset touched: **none** — no uses hits for `entity_inside`,
+`living_breathe` [air,max], `server_list_ping` address v2,
+`Block.scaffolding_collision`/`attachment_direction`, `GeneralEntityCategory`
+variants, `SceneBlock.light`, `SpecialModelPart.item_transform`, PoseOp Rotate, or
+Datapack List/Object. Indirect exposure only: `type:Block` and `handle:Block::new`
+hashes identical at all pins; `SceneBlock`/`SpecialModelPart` type hashes identical
+(additive `with_light`/`with_item_transform` handles unused). Newly present at
+7ec3f5b and absent at both retired pins: `trait:FeatureType` and
+`handle:Registrar::register_feature_type` — untouched by the frozen uses and out of
+recut scope (see Next slice). Verdict: **runtime carry-over, no glue adaptation**.
+Registry main verified via GitLab API (project 89912220): ours
+(`owners=["AdLf0208"]`), kind native-mod, only version 0.2.0
+(sha256 28da290a...b5f, matches frozen bytes); bump target 0.2.1 unused; no open MR.
+
+**Manifest flip (recorded).** `horizon-mod.toml` sha256
+884bf76e...c73a -> ee7c4c3e...cb61: version 0.2.0->0.2.1, `[native] horizon`
+0b14f8ac... -> 7ec3f5b46c... (mixins unchanged e59da909...). `Cargo.toml` version
+0.2.0->0.2.1. Stale `.horizon/sdk` restaged from `ports/_shared/sdk/7ec3f5b/` via
+`repin-port.sh --bump patch --apply`. `src/lib.rs` (01b1c50e...) and `src/runtime.rs`
+(1a3c7359...) byte-identical before and after; `verify-sdk-package.py` confirms the
+packed runtime is byte-identical to the tree.
+
+**Package before/after.** Before: 0.2.0, 70,404 B, sha256
+`28da290a7bff9efe572e46dc89394b8f178f027842f29a0f29ebdc9160f83b5f`, 99 entries.
+After: **0.2.1, 70,404 B, sha256
+`27d5287576f9675f1905ee568e23a9f8a9007403a969102241164b7d9ff0eb01`, 99 entries**,
+rebuilt byte-identical x2 forwarded (same sha256 both builds; no Cargo.lock packed).
+
+**Ladder (forwarded first, bare PATH).** Unit 11 passed, 0 failed (`sdk-test.log`);
+clippy 0 warnings; `cargo fmt -- --check` clean; build x2 byte-identical; check
+`yungsextras 0.2.1 (native-mod, format native-1/7ec3f5b.../e59da90..., for 26.3)`
+70404 bytes EXIT:0; fits full-hash `7ec3f5b  made for` EXIT:0;
+`verify-sdk-package.py yungsextras` 1/1 verified EXIT:0. No scoped-local compile step
+was needed.
+
+**Full existing scenario re-proven on the new bytes** (legs stated in
+`gate-recut.log` before running; every leg first attempt, no flakes, assertions
+never weakened; `--headless`, so no visual claim):
+
+| Leg | Parsed evidence | EXIT |
+|---|---|---|
+| `e2e.sh` default | 62/62 templates placed; arch body chiseled/cracked/mossy/slab/stairs stone-brick family, 0 gray_stained_glass; leg y77..79 cracked+mossy; `well_lg by hand: 251 blocks; its feature: 0 blocks`; feature reply `Can't find element 'yungsextras:desert/wells/desert_well_sm' in registry 'minecraft:worldgen/feature'`; no worldgen error in log | 0 |
+| `e2e.sh` control (unmodded) | `FAIL: yungsextras:desert/misc/chillzone placed nothing: the template did not read` | 1 |
+| `e2e.sh` SELFTEST=1 | `FAIL: SELFTEST: the false claim failed as required (a vanilla template left '')` | 1 |
+| `e2e.sh` COUNTERFACTUAL=1 | vanilla fossil/skull_1 left '' under arch origin (0 stone-brick leg) | 0 |
+| `e2e-feature-blocks.sh` default | reply parsed `Placed "yungsextras:swamp/arches/swamp_arch_0" at 16, 80, 0`; body 15 blocks, 0 non-brick, 0 marker, top chiseled_stone_bricks; leg 6 blocks, 0 non-brick | 0 |
+| `e2e-feature-blocks.sh` COUNTERFACTUAL=1 | vanilla leg raw blocks [] (0 stone-brick) | 0 |
+| `e2e-feature-blocks.sh` SELFTEST=1 | `FAIL: SELFTEST: the false claim failed as required (a vanilla template left 0 stone-brick blocks in the leg)` | 1 |
+| `e2e-feature-blocks.sh` control | `FAIL: place feature did not run ('Can't find element 'yungsextras:swamp/arches/swamp_arch_0' in registry 'minecraft:worldgen/feature'')` | 1 |
+| `e2e-decoration.sh` default | locate swamp [-748,66,-610]; pregen 7845 chunks radius 800; 6 candidate chunks, first two rejected by parsed counts (1 body brick / 0 leg bricks), third at -1127,67,-487: 12 body bricks, 0 markers, 6 leg bricks via ctl find-block crown deltas | 0 |
+| `e2e-decoration.sh` CONTROL=1 | unmodded at -1127,67,-487: body 5 blocks 0 stone-brick, leg 15 blocks 0 stone-brick (0/0/0) | 0 |
+| `e2e-decoration.sh` SELFTEST=1 | `FAIL: SELFTEST: the false claim failed as required (unmodded game left 0 stone-brick body blocks, expected >=8)` | 1 |
+
+Coverage rows are unchanged in behaviour and now re-proven at 7ec3f5b: swamp_arch
+(tested, /place feature + biome decoration), 62 templates (tested), ten carried
+families (blocked, template places by hand / feature id refused), 3 loot tables and
+3 biome tags (carried byte-identically, no in-game loot/tag assertion — unchanged).
+
+**Deviations:** none added. Existing deviations stand (no rng_initializer, no
+offset-block terrain checks, flags 3, ten families carried not placed, forge/
+biome-modifier copies not shipped). No upstream defect found in this slice.
+
+### Changelog (0.2.1)
+
+> **0.2.1 — recut at Horizon 7ec3f5b (launcher 0.2.109 pin-built proof legs), no
+> behaviour change.** Rebuilt byte-identical twice from the unchanged sources
+> (src/runtime.rs and src/lib.rs untouched) with the `[native] horizon` pin flipped
+> from 0b14f8a to 7ec3f5b46c2cd06bff377e8080bffef3e7edff19 and version bumped
+> 0.2.0 to 0.2.1. The full existing in-game scenario was re-proven on the new
+> bytes: 62/62 templates place, the swamp arch feature places with no
+> gray_stained_glass marker and a filled leg, a generated arch was found through
+> the biome-decoration chain at -1127,67,-487 (12 body bricks, 0 markers,
+> 6 leg bricks), and every control/selftest counterfactual fails as required.
+> Package 70,404 B, sha256
+> 27d5287576f9675f1905ee568e23a9f8a9007403a969102241164b7d9ff0eb01.
+
+## Next slice
+
+Re-check the ten blocked families now that `trait:FeatureType` +
+`Registrar::register_feature_type` exist at 7ec3f5b (absent at 0b14f8a/11cd443).
+Gap line: notes Gaps 2 (ten families place nowhere,
+`blocked(no FeatureType registration for yungsextras:<family>)`). Start with one
+Location-config family (swamp_pillar, 3 templates in swamp/pillar, or swamp_cubby):
+gate whether a FeatureType registration can decode its carried configured/placed
+JSON and place its template with its processor semantics, and whether any
+placement-modifier registration exists for `yungsextras:rng_initializer` (none
+found in the audit grep). Assertion: `/place feature` for the chosen family
+places parsed blocks with 0 surviving marker and 0 foreign blocks, the unmodded
+control refuses the id (`Can't find element ... in registry
+'minecraft:worldgen/feature'` or the placement-modifier equivalent), and
+`SELFTEST=1` inverts the parsed count and must FAIL EXIT:1. Fits the data tier
+with a code half only if FeatureType registration is required — state that in the
+brief; do not grow scope beyond the one gated family.
