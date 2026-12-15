@@ -489,17 +489,17 @@ than silently omitted.
    was found in the saved region files and read back with `ctl blocks` (12 body bricks,
    0 markers, 6 leg bricks), with the unmodded game at 0/0/0 and an inverted selftest
    `EXIT:1`. The earlier `/place feature` proof remains as the direct-feature leg.
-2. **Seven families place nowhere (updated 2026-12-15).** `swamp_pillar`,
-   `swamp_cubby` and `swamp_double_arch` now place through registered
-   `FeatureType`s (see the featuretypegate, swampcubby and swampdoublearch
-   slices below); the other seven templates are `/place template`-able and a
-   hand-placed `well_lg` is measured at 251 blocks, but nothing generates
-   them. Recorded as `blocked(no FeatureType registration for
-   yungsextras:<family>)` in `blocked()` and in these notes; for church/ogre
-   the resume condition is the same placer shape gated per family, for the
-   desert families their own radius/sand/depth/computed-id semantics.
-   `rng_initializer` still has no placement-modifier registration at the pin
-   and is dropped from shipped chains.
+2. **Six families place nowhere (updated 2026-12-15).** `swamp_pillar`,
+   `swamp_cubby`, `swamp_double_arch` and `swamp_church` now place through
+   registered `FeatureType`s (see the slices below); the other six templates
+   are `/place template`-able and a hand-placed `well_lg` is measured at 251
+   blocks, but nothing generates them. Recorded as
+   `blocked(no FeatureType registration for yungsextras:<family>)` in
+   `blocked()` and in these notes; for ogre the resume condition is the same
+   placer shape gated per family, for the desert families their own
+   radius/sand/depth/computed-id semantics. `rng_initializer` still has no
+   placement-modifier registration at the pin and is dropped from shipped
+   chains.
 3. **No `rng_initializer`, no offset-block terrain checks** (deviations 1 and 2).
 4. **The wells' markers stay glass.** Their `brown`/`yellow_stained_glass` markers are
    replaced by `DesertWellProcessor` (suspicious sand + the mod's archaeology table); a
@@ -1056,3 +1056,73 @@ yungsextras:swamp/misc/swamp_church` parsed 0 gray / 0 light-gray / 0 foreign
 over its gate census box with exact body/base counts, unmodded control parsed
 refusal exact, `SELFTEST=1` FAIL EXIT:1 naming observed; double-arch/cubby/
 pillar/arch/decoration legs green same run — else blocked(symbol) with cite.
+
+## Swamp church slice — +12/+4 corner checks on the same placer (2026-12-15)
+
+**Skills:** superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+Gate-first evidence: `ports/_shared/evidence/yungsextras/swampchurch/gate.log`
+(queue 5/5 + 1 waiting, no orphan lease; content/data, Tier R compiles / Tier L
+proof legs; GH-hosted route not used this slice — forwarded leased legs per
+brief, stated in gate log). TDD red forwarded (`sdk-test-red.log` EXIT:101),
+then green: **31 unit tests** (27 baseline + 4 new incl the +12/+4 discriminator
+tests: +3 interior and +8 double-arch points do NOT refuse church).
+
+**Gate cites.** `SwampChurchFeature.java`: walk :30-32; corner offset -6,0,-2
+:35; four checks (0,0),(0,+4z),(+12x,0),(+12x,+4z) at 4-down :38-48; centred
+:51 (13/2=6, 5/2=2 matches). Census: single template [13,13,5], 273 blocks,
+gray 61 (all y0), light_gray 32, cobblestone 14, green_candle 7, entities 0,
+no BE/loot nbt in blocks. Rarity 3000 re-derived. Placer delta: third check
+form `church_corners_clear` (+12/+4 square), dispatched per family; all
+processor branches already landed (candle branch covers church candles).
+
+**Placement.** All proof legs **forwarded** via `build-slot.sh e2e` (far-side
+ensure-export `EXPORT_BUILD_EXIT:0`, released launcher far-side; no scoped-local
+leg, no override). Canonical logs trimmed at remote lease release (raw
+`*-forwarded.txt` kept). No cubby-style flake this slice (church census has no
+green-marker assertion; drawn green quoted as expected candle output).
+
+**In game on 0.2.5 bytes.** `/place feature yungsextras:swamp/misc/swamp_church`
+PASS: body **212 blocks, 0 gray, 0 light-gray, cobblestone=14,
+candle_colours=7 (brown=2,candle=2,green=1,purple=1,white=1), foreign=0**;
+base row **61 stone-brick, 0 gray**. Control FAIL parsed `Can't find element
+'yungsextras:swamp/misc/swamp_church' in registry 'minecraft:worldgen/feature'`.
+SELFTEST FAIL naming observed 212/14/7. Same bytes: double-arch PASS (22/0/0,
+base 3); cubby PASS (48, cobble 6, candles 2, markers 0); pillar PASS (29/0/0);
+arch PASS (15/0/0, leg 6); decoration PASS at -1127,67,-487 (12/0/6). /place
+proof stated honestly; no natural-generation claim; no screenshots (headless).
+
+**Package.** 0.2.4 (108,059 B, 311490b5...) -> **0.2.5, 111,647 B, sha256
+`f086e853335a5d29281dce50fde350711dd03f965a38c4dbbf0fcb9d51ad9dae`, 175
+entries**, byte-identical x2 forwarded. Ladder: unit 31, clippy 0, fmt clean,
+generators (church 4/4, doublearch 46/46, cubby 18/18, pillar 8/8, worldgen
+23/23, carry 199/199), check/fits EXIT:0, verify 1/1. 0.2.5 verified unused
+via registry API. `blocked()` now 6.
+
+**Build artefacts deleted after e2e (owner ruling 2026-12-15):** listed in the
+slice report (`var/migration/slice-yungsextras-swampchurch.md`).
+
+### Changelog (0.2.5)
+
+> **0.2.5 — swamp_church places through a registered FeatureType.** The church
+> (1 template 13x13x5, rarity 3000) ships a flat configured feature, placed
+> chain and biome modifier. The placer replays the upstream surface walk, its
+> four +12/+4 corner checks 4 blocks down, the centred template and the swamp
+> marker processing including random candles. Verified in game: /place feature
+> parsed 212 body blocks with 0 gray markers, 0 light-gray markers and 0
+> foreign blocks, cobblestone 14, candle colours 7 drawn, base row 61
+> stone-brick blocks; unmodded control refuses the id; double-arch, cubby,
+> pillar, arch and decoration legs stay green. The other six families remain
+> carried-only. Package 111,647 B, sha256
+> f086e853335a5d29281dce50fde350711dd03f965a38c4dbbf0fcb9d51ad9dae.
+
+## Next slice
+
+Gate swamp_ogre (1 template, chance 3000) the same way: read
+`SwampOgreFeature.java` first (walk/corner/checks form and template size vs
+the three landed check forms). Gap line: notes Gaps 2 (six families place
+nowhere; ogre is the last Location swamp family). Assertion: `/place feature
+yungsextras:swamp/misc/swamp_ogre` parsed 0 gray / 0 light-gray / 0 foreign
+over its gate census box with exact body/base counts, unmodded control parsed
+refusal exact, `SELFTEST=1` FAIL EXIT:1 naming observed; church/double-arch/
+cubby/pillar/arch/decoration legs green same run — else blocked(symbol) cite.
