@@ -1,11 +1,11 @@
-# Package receipt — yungsextras 0.2.2
+# Package receipt — yungsextras 0.2.3
 
 | field | value |
 |---|---|
-| version | `0.2.2` |
+| version | `0.2.3` |
 | file | `yungsextras.hmod` |
-| bytes | 79,782 |
-| sha256 | `3d5c9d54da3e0c310057aaada63eddd1c873dade83989f25d5b795cb59f5c21d` |
+| bytes | 88,869 |
+| sha256 | `3c70220651db5f35c1042012043c9c33b5e9dc59d8f021567fcf5ad88adb241a` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `7ec3f5b46c2cd06bff377e8080bffef3e7edff19` |

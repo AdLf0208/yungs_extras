@@ -2,16 +2,19 @@
 //!
 //! The swamp arch family is placed by the world generation from data
 //! (`data/yungsextras/worldgen/`, `data/yungsextras/neoforge/biome_modifier/`).
-//! The swamp pillar family additionally registers a native feature type
-//! (`yungsextras:swamp_pillar`): its placer replays upstream
-//! `SwampPillarFeature` — surface walk, four-corner air-depth refusal,
-//! centred template, then `SwampFeatureProcessor` — over the embedded
-//! template tables in `src/pillar_templates.rs` (generated from the shipped
-//! `.nbt` files by `tools/gen_pillar.py`), because `FeatureContext` has no
-//! template loader. Nothing registers a block, an item or an entity.
+//! The swamp pillar and cubby families additionally register native feature
+//! types (`yungsextras:swamp_pillar`, `yungsextras:swamp_cubby`): their
+//! placer replays the upstream swamp features — surface walk, four-corner
+//! air-depth refusal, centred template, then `SwampFeatureProcessor`
+//! (including the candle branch for cubbies) — over the embedded template
+//! tables in `src/pillar_templates.rs` / `src/cubby_templates.rs` (generated
+//! from the shipped `.nbt` files by `tools/gen_pillar.py` /
+//! `tools/gen_cubby.py`), because `FeatureContext` has no template loader.
+//! Nothing registers a block, an item or an entity.
 //!
-//! `src/runtime.rs` is the port's catalogue and pure pillar rules; this file
+//! `src/runtime.rs` is the port's catalogue and pure swamp rules; this file
 //! is only the registration and the world-facing placer.
+pub mod cubby_templates;
 pub mod pillar_templates;
 pub mod runtime;
 
@@ -24,8 +27,9 @@ use std::collections::HashMap;
 #[derive(Default)]
 struct Mod;
 
-/// The swamp pillar placer: stateless apart from the block keys resolved at
-/// registration. Deterministic for a given seed, origin, config and draws.
+/// The swamp placer shared by the pillar and cubby feature types: stateless
+/// apart from the block keys resolved at registration. Deterministic for a
+/// given seed, origin, config and draws.
 struct PillarPlacer {
     keys: HashMap<&'static str, BlockKey>,
 }
@@ -95,34 +99,59 @@ impl FeatureType for PillarPlacer {
         let Some(DatapackValue::Text(location)) = context.config().get("location").cloned() else {
             return Ok(false);
         };
-        let Some(template) = runtime::pillar_template(&location) else {
+        // One placer shape for both families: normalise either table set to
+        // (size, [(pos, block, props)]) and run the identical replay.
+        type View<'a> = ([i32; 3], Vec<([i32; 3], &'a str, &'a [(&'a str, &'a str)])>);
+        let view: View;
+        if let Some(template) = runtime::pillar_template(&location) {
+            view = (
+                template.size,
+                template
+                    .blocks
+                    .iter()
+                    .map(|b| (b.pos, b.block, b.props))
+                    .collect(),
+            );
+        } else if let Some(template) = runtime::cubby_template(&location) {
+            view = (
+                template.size,
+                template
+                    .blocks
+                    .iter()
+                    .map(|b| (b.pos, b.block, b.props))
+                    .collect(),
+            );
+        } else {
             return Ok(false);
-        };
+        }
+        let (size, blocks) = &view;
+        let size = *size;
         let is_empty = |context: &mut dyn FeatureContext, pos: [i32; 3]| {
             context.block(pos).is_some_and(|s| context.is_air(s))
         };
         let surface = runtime::pillar_surface(origin, &mut |pos| is_empty(context, pos));
         let corner = [
-            surface[0] - template.size[0] / 2,
+            surface[0] - size[0] / 2,
             surface[1],
-            surface[2] - template.size[2] / 2,
+            surface[2] - size[2] / 2,
         ];
         if !runtime::pillar_corners_clear(corner, &mut |pos| is_empty(context, pos)) {
             return Ok(false);
         }
         let at = |rel: [i32; 3]| [corner[0] + rel[0], corner[1] + rel[1], corner[2] + rel[2]];
         // Phase 1: place the template as authored (Rotation/Mirror NONE).
+        // Blocks no processor branch touches (cobblestone, walls, chiseled
+        // brick, campfire) stay exactly as placed here: passthrough.
         let mut placed = false;
-        for block in template.blocks {
-            placed |= self.set(context, at(block.pos), block.block, block.props);
+        for &(pos, block, props) in blocks {
+            placed |= self.set(context, at(pos), block, props);
         }
         // Phase 2: SwampFeatureProcessor, in upstream order.
-        for block in template
-            .blocks
+        for &(rel, _, _) in blocks
             .iter()
-            .filter(|b| b.block == "minecraft:gray_stained_glass")
+            .filter(|&&(_, b, _)| b == "minecraft:gray_stained_glass")
         {
-            let pos = at(block.pos);
+            let pos = at(rel);
             let pick = runtime::brick_pick(context.random().next_float());
             placed |= self.set(context, pos, pick, &[]);
             let mut below = [pos[0], pos[1] - 1, pos[2]];
@@ -132,10 +161,9 @@ impl FeatureType for PillarPlacer {
                 below[1] -= 1;
             }
         }
-        for block in template
-            .blocks
+        for &(rel, _, _) in blocks
             .iter()
-            .filter(|b| b.block == "minecraft:light_gray_stained_glass")
+            .filter(|&&(_, b, _)| b == "minecraft:light_gray_stained_glass")
         {
             let mossy = runtime::stairs_pick_mossy(context.random().next_float());
             let facing = FACINGS[(context.random().next_int_bound(4).max(0) as usize) % 4];
@@ -150,27 +178,47 @@ impl FeatureType for PillarPlacer {
                 ("shape", "straight"),
                 ("waterlogged", "false"),
             ];
-            placed |= self.set(context, at(block.pos), id, &props);
+            placed |= self.set(context, at(rel), id, &props);
         }
-        for block in template
-            .blocks
+        for &(rel, _, _) in blocks
             .iter()
-            .filter(|b| b.block == "minecraft:stone_bricks")
+            .filter(|&&(_, b, _)| b == "minecraft:stone_bricks")
         {
             let pick = runtime::brick_pick(context.random().next_float());
-            placed |= self.set(context, at(block.pos), pick, &[]);
+            placed |= self.set(context, at(rel), pick, &[]);
         }
-        for block in template
-            .blocks
+        for &(rel, _, props) in blocks
             .iter()
-            .filter(|b| b.block == "minecraft:stone_brick_stairs")
+            .filter(|&&(_, b, _)| b == "minecraft:stone_brick_stairs")
         {
             let id = if runtime::stairs_pick_mossy(context.random().next_float()) {
                 "minecraft:mossy_stone_brick_stairs"
             } else {
                 "minecraft:stone_brick_stairs"
             };
-            placed |= self.set(context, at(block.pos), id, block.props);
+            placed |= self.set(context, at(rel), id, props);
+        }
+        // Candle branch (cubbies only; pillar templates carry none): upstream
+        // draw order per candle is count, lit, colour.
+        for &(rel, _, _) in blocks
+            .iter()
+            .filter(|&&(_, b, _)| b == "minecraft:green_candle")
+        {
+            let candles = runtime::candle_count(context.random().next_int_bound(4));
+            let lit = runtime::candle_lit(context.random().next_float());
+            let colour = runtime::candle_colour(context.random().next_int_bound(8));
+            let candles_text = match candles {
+                1 => "1",
+                2 => "2",
+                3 => "3",
+                _ => "4",
+            };
+            let props: [(&str, &str); 3] = [
+                ("candles", candles_text),
+                ("lit", if lit { "true" } else { "false" }),
+                ("waterlogged", "false"),
+            ];
+            placed |= self.set(context, at(rel), colour, &props);
         }
         Ok(placed)
     }
@@ -183,19 +231,32 @@ impl Hooks for Mod {
         for id in PILLAR_OUTPUTS {
             keys.insert(id, registrar.block_key(id));
         }
+        for id in runtime::CANDLE_COLOURS {
+            keys.insert(id, registrar.block_key(id));
+        }
         for template in pillar_templates::PILLARS {
             for block in template.blocks {
                 keys.entry(block.block)
                     .or_insert_with(|| registrar.block_key(block.block));
             }
         }
-        registrar.register_feature_type(
-            "swamp_pillar",
+        for template in cubby_templates::CUBBIES {
+            for block in template.blocks {
+                keys.entry(block.block)
+                    .or_insert_with(|| registrar.block_key(block.block));
+            }
+        }
+        let location_field = || {
             vec![DatapackField::required(
                 "location",
                 DatapackFieldKind::Identifier,
-            )],
-            PillarPlacer { keys },
+            )]
+        };
+        registrar.register_feature_type(
+            "swamp_pillar",
+            location_field(),
+            PillarPlacer { keys: keys.clone() },
         );
+        registrar.register_feature_type("swamp_cubby", location_field(), PillarPlacer { keys });
     }
 }

@@ -100,7 +100,7 @@ pub const FAMILIES: [Family; 11] = [
         directory: "swamp/cubby",
         templates: 8,
         config: Config::Location,
-        shipped: false,
+        shipped: true,
     },
     Family {
         feature_type: "yungsextras:swamp_arch",
@@ -164,11 +164,53 @@ pub fn type_is_decodable(kind: &str) -> bool {
         || kind.starts_with("horizon:")
         || kind == "neoforge:add_features"
         || kind == PILLAR_FEATURE_TYPE
+        || kind == CUBBY_FEATURE_TYPE
 }
 
 /// The registered feature type id for the swamp pillar family, stated in the
 /// flat shipped configured features and registered in `Hooks::register`.
 pub const PILLAR_FEATURE_TYPE: &str = "yungsextras:swamp_pillar";
+
+/// The registered feature type id for the swamp cubby family.
+pub const CUBBY_FEATURE_TYPE: &str = "yungsextras:swamp_cubby";
+
+/// Upstream `CANDLES` list, in draw order: a `nextInt(8)` draw picks by index.
+pub const CANDLE_COLOURS: [&str; 8] = [
+    "minecraft:candle",
+    "minecraft:white_candle",
+    "minecraft:gray_candle",
+    "minecraft:light_gray_candle",
+    "minecraft:brown_candle",
+    "minecraft:green_candle",
+    "minecraft:purple_candle",
+    "minecraft:black_candle",
+];
+
+/// Upstream candle count: `nextInt(4) + 1` (draw clamped to the bounded range).
+#[must_use]
+pub fn candle_count(draw: i32) -> i64 {
+    i64::from(draw.clamp(0, 3)) + 1
+}
+
+/// Upstream lit roll: `nextFloat() < .1`.
+#[must_use]
+pub fn candle_lit(draw: f32) -> bool {
+    draw < 0.1
+}
+
+/// Upstream colour pick by bounded draw (clamped to the list bounds).
+#[must_use]
+pub fn candle_colour(index: i32) -> &'static str {
+    CANDLE_COLOURS[index.clamp(0, 7) as usize]
+}
+
+/// The embedded cubby template a configured feature's `location` names.
+#[must_use]
+pub fn cubby_template(location: &str) -> Option<&'static crate::cubby_templates::CubbyTemplate> {
+    crate::cubby_templates::CUBBIES
+        .iter()
+        .find(|t| t.location == location)
+}
 
 pub use crate::pillar_templates::{PillarBlock, PillarTemplate};
 
@@ -575,8 +617,8 @@ mod tests {
             }
         }
         assert_eq!(
-            files, 36,
-            "json files under data/ (11 + 11 + 1 + 3 + 3 arch/pillar + 3 + 3 + 1 pillar)"
+            files, 53,
+            "json files under data/ (36 arch/pillar + 8 + 8 + 1 cubby)"
         );
         assert!(checked >= 60, "only {checked} types checked");
     }
@@ -634,8 +676,8 @@ mod tests {
         let blocked = blocked();
         assert_eq!(
             blocked.len(),
-            9,
-            "nine families carried only (pillar shipped)"
+            8,
+            "eight families carried only (pillar+cubby shipped)"
         );
         for (feature_type, reason) in blocked {
             assert!(reason.contains(feature_type), "{reason}");
@@ -643,7 +685,12 @@ mod tests {
         }
         assert!(family("yungsextras:swamp_arch").is_some_and(|f| f.shipped));
         assert!(family("yungsextras:swamp_pillar").is_some_and(|f| f.shipped));
-        assert!(!family("yungsextras:swamp_cubby").expect("cubby").shipped);
+        assert!(family("yungsextras:swamp_cubby").is_some_and(|f| f.shipped));
+        assert!(
+            !family("yungsextras:swamp_double_arch")
+                .expect("double")
+                .shipped
+        );
         assert!(family("minecraft:template").is_none(), "not ours");
     }
 
@@ -837,6 +884,220 @@ mod tests {
         assert_eq!(ids.len(), 3, "three pillar ids: {ids:?}");
         for id in &ids {
             assert!(id.starts_with("yungsextras:swamp/pillars/"), "{id}");
+        }
+        assert_eq!(values_of(&text, "step"), vec!["surface_structures"]);
+        assert_eq!(
+            values_of(&text, "biomes"),
+            vec!["#yungsextras:has_structure/swamp_structures"]
+        );
+    }
+
+    #[test]
+    fn cubby_candle_rules_follow_upstream_draws() {
+        // candles = nextInt(4)+1; lit = nextFloat() < .1; colour = CANDLES[nextInt(8)].
+        assert_eq!(candle_count(0), 1);
+        assert_eq!(candle_count(3), 4);
+        assert_eq!(candle_count(-1), 1, "clamped below");
+        assert_eq!(candle_count(99), 4, "clamped above");
+        assert!(candle_lit(0.099));
+        assert!(!candle_lit(0.1));
+        assert!(!candle_lit(0.9));
+        assert_eq!(CANDLE_COLOURS.len(), 8);
+        assert_eq!(candle_colour(0), "minecraft:candle");
+        assert_eq!(candle_colour(5), "minecraft:green_candle");
+        assert_eq!(candle_colour(7), "minecraft:black_candle");
+        assert_eq!(candle_colour(-3), "minecraft:candle", "clamped below");
+        assert_eq!(candle_colour(42), "minecraft:black_candle", "clamped above");
+    }
+
+    #[test]
+    fn cubby_templates_match_the_shipped_nbt_census() {
+        // (location, size, blocks, gray, light_gray, green_candle, cobblestone)
+        let expected = [
+            (
+                "yungsextras:swamp/cubby/swamp_cubby_0",
+                [4, 6, 3],
+                60usize,
+                12usize,
+                6usize,
+                2usize,
+                6usize,
+            ),
+            (
+                "yungsextras:swamp/cubby/swamp_cubby_1",
+                [4, 6, 3],
+                53,
+                12,
+                5,
+                2,
+                4,
+            ),
+            (
+                "yungsextras:swamp/cubby/swamp_cubby_2",
+                [4, 6, 3],
+                51,
+                12,
+                5,
+                2,
+                5,
+            ),
+            (
+                "yungsextras:swamp/cubby/swamp_cubby_3",
+                [4, 5, 3],
+                45,
+                12,
+                7,
+                2,
+                5,
+            ),
+            (
+                "yungsextras:swamp/cubby/swamp_cubby_4",
+                [4, 6, 3],
+                60,
+                12,
+                6,
+                2,
+                6,
+            ),
+            (
+                "yungsextras:swamp/cubby/swamp_cubby_5",
+                [4, 6, 3],
+                53,
+                12,
+                5,
+                2,
+                4,
+            ),
+            (
+                "yungsextras:swamp/cubby/swamp_cubby_6",
+                [4, 6, 3],
+                51,
+                12,
+                5,
+                2,
+                5,
+            ),
+            (
+                "yungsextras:swamp/cubby/swamp_cubby_7",
+                [4, 5, 3],
+                45,
+                12,
+                7,
+                2,
+                5,
+            ),
+        ];
+        for (location, size, blocks, gray, light, candle, cobble) in expected {
+            let t = cubby_template(location).unwrap_or_else(|| panic!("{location} table"));
+            assert_eq!(t.size, size, "{location} size");
+            assert_eq!(t.blocks.len(), blocks, "{location} blocks");
+            let count = |id: &str| t.blocks.iter().filter(|b| b.block == id).count();
+            assert_eq!(
+                count("minecraft:gray_stained_glass"),
+                gray,
+                "{location} gray"
+            );
+            assert_eq!(
+                count("minecraft:light_gray_stained_glass"),
+                light,
+                "{location} light gray"
+            );
+            assert_eq!(
+                count("minecraft:green_candle"),
+                candle,
+                "{location} candle markers"
+            );
+            assert_eq!(
+                count("minecraft:cobblestone"),
+                cobble,
+                "{location} cobblestone passthrough cells"
+            );
+            for block in t.blocks {
+                assert!(
+                    block.pos[0] >= 0
+                        && block.pos[1] >= 0
+                        && block.pos[2] >= 0
+                        && block.pos[0] < size[0]
+                        && block.pos[1] < size[1]
+                        && block.pos[2] < size[2],
+                    "{location}: {:?} outside {size:?}",
+                    block.pos
+                );
+            }
+        }
+        assert!(cubby_template("yungsextras:swamp/cubby/nope").is_none());
+        assert!(cubby_template("yungsextras:swamp/pillar/swamp_pillar_0").is_none());
+    }
+
+    fn shipped_cubby_features() -> Vec<(PathBuf, String)> {
+        let dir = root().join("data/yungsextras/worldgen/feature/swamp/cubbies");
+        files_under(&dir)
+            .into_iter()
+            .map(|p| {
+                let text = fs::read_to_string(&p).expect("cubby feature reads");
+                (p, text)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn shipped_cubbies_use_the_registered_feature_type_flat() {
+        let cubbies = shipped_cubby_features();
+        assert_eq!(cubbies.len(), 8, "shipped cubby features");
+        let mut locations = Vec::new();
+        for (path, text) in &cubbies {
+            assert_eq!(
+                values_of(text, "type").first().copied(),
+                Some(CUBBY_FEATURE_TYPE),
+                "{path:?}"
+            );
+            assert!(!text.contains("\"config\""), "{path:?} nested config");
+            let location = values_of(text, "location");
+            assert_eq!(location.len(), 1, "{path:?}");
+            let location = location[0];
+            assert!(
+                location.starts_with("yungsextras:swamp/cubby/"),
+                "{location}"
+            );
+            assert!(cubby_template(location).is_some(), "{location} table");
+            locations.push(location.to_owned());
+        }
+        locations.sort();
+        assert_eq!(locations.len(), 8);
+        assert_eq!(locations[0], "yungsextras:swamp/cubby/swamp_cubby_0");
+        assert_eq!(locations[7], "yungsextras:swamp/cubby/swamp_cubby_7");
+    }
+
+    #[test]
+    fn shipped_cubby_chains_keep_upstream_without_rng_initializer() {
+        let dir = root().join("data/yungsextras/worldgen/placed_feature/swamp/cubbies");
+        let shipped = files_under(&dir);
+        assert_eq!(shipped.len(), 8, "shipped cubby chains");
+        for path in shipped {
+            let text = fs::read_to_string(&path).expect("placed cubby reads");
+            assert!(!text.contains("rng_initializer"), "{path:?}");
+            assert_eq!(
+                values_of(&text, "type"),
+                vec![
+                    "minecraft:rarity_filter",
+                    "minecraft:in_square",
+                    "minecraft:heightmap",
+                    "minecraft:biome"
+                ],
+                "{path:?}"
+            );
+            assert_eq!(values_of(&text, "chance"), vec!["2000"], "{path:?}");
+        }
+    }
+
+    #[test]
+    fn shipped_cubby_modifier_lists_exactly_the_shipped_chains() {
+        let path = root().join("data/yungsextras/neoforge/biome_modifier/swamp_cubbies.json");
+        let text = fs::read_to_string(&path).expect("cubby modifier reads");
+        let ids = values_of(&text, "features");
+        assert_eq!(ids.len(), 8, "eight cubby ids: {ids:?}");
+        for id in &ids {
+            assert!(id.starts_with("yungsextras:swamp/cubbies/"), "{id}");
         }
         assert_eq!(values_of(&text, "step"), vec!["surface_structures"]);
         assert_eq!(

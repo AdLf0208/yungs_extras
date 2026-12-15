@@ -489,12 +489,13 @@ than silently omitted.
    was found in the saved region files and read back with `ctl blocks` (12 body bricks,
    0 markers, 6 leg bricks), with the unmodded game at 0/0/0 and an inverted selftest
    `EXIT:1`. The earlier `/place feature` proof remains as the direct-feature leg.
-2. **Nine families place nowhere (updated 2026-12-15).** `swamp_pillar` now places
-   through a registered `FeatureType` (see the featuretypegate slice below); the
-   other nine templates are `/place template`-able and a hand-placed `well_lg` is
-   measured at 251 blocks, but nothing generates them. Recorded as
+2. **Eight families place nowhere (updated 2026-12-15).** `swamp_pillar` and
+   `swamp_cubby` now place through registered `FeatureType`s (see the
+   featuretypegate and swampcubby slices below); the other eight templates are
+   `/place template`-able and a hand-placed `well_lg` is measured at 251 blocks,
+   but nothing generates them. Recorded as
    `blocked(no FeatureType registration for yungsextras:<family>)` in `blocked()` and
-   in these notes; for cubby/double_arch/church/ogre the resume condition is the
+   in these notes; for double_arch/church/ogre the resume condition is the
    same placer shape gated per family, for the desert families their own
    radius/sand/depth/computed-id semantics. `rng_initializer` still has no
    placement-modifier registration at the pin and is dropped from shipped chains.
@@ -900,3 +901,86 @@ blocks with 0 gray, 0 light-gray, 0 green_candle, 0 foreign (cobblestone and
 candle colours are the expected family set, named per colour), unmodded
 control parsed refusal exact, `SELFTEST=1` FAIL EXIT:1 naming observed counts;
 pillar/arch/decoration legs green same run. Stay one family.
+
+## Swamp cubby slice — candle branch on the same placer (2026-12-15)
+
+**Skills:** superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+Gate-first evidence: `ports/_shared/evidence/yungsextras/swampcubby/gate.log`
+(queue 5/5 + 15 waiting, no orphan lease; ledger content/data, Tier R compiles /
+Tier L proof legs). TDD red forwarded first (`sdk-test-red.log` EXIT:101), then
+green: **22 unit tests passed** (17 baseline intact + 5 new: candle count/lit/
+colour incl clamp edges, cubby template census vs .nbt, flat shipped JSON,
+chain rarity 2000 without rng_initializer, modifier of 8).
+
+**Gate cites.** Upstream `SwampCubbyFeature.java:29-50` (surface walk, corner
+offset -2,0,-1 at :34, four-corner 4-down refusals, centred template);
+`SwampFeatureProcessor.java` candle branch :56-63 (count `nextInt(4)+1` :57,
+lit `nextFloat()<.1` :58, colour via `getRandomCandle` :78-80), colour list
+:75-76 exactly `[CANDLE, WHITE_CANDLE, GRAY_CANDLE, LIGHT_GRAY_CANDLE,
+BROWN_CANDLE, GREEN_CANDLE, PURPLE_CANDLE, BLACK_CANDLE]`; processor loops
+touch only gray/light_gray/bricks/stairs/green_candle — **cobblestone has no
+branch (passthrough)**. Landed placer cited in gate log (`PillarPlacer` shape
+reused; second registration `swamp_cubby`, same flat-JSON/decode form).
+Per-part pin surfaces: candle ids via `Registrar::block_key`,
+`candles`/`lit`/`waterlogged` via `state_with`, draws via `RandomSource`,
+tables generated from shipped cubby .nbt (8 templates, 45-60 blocks, entities
+0, no campfire/wall). Nothing absent blocks cubby.
+
+**Landed (one family).** Generalized placer: pillar/cubby table views, candle
+branch after stairs in upstream draw order (count, lit, colour). Shipped: 8
+flat configured + 8 placed (rarity 2000, no rng_initializer) + `swamp_cubbies.
+json` modifier. `blocked()` now 8 (double_arch/church/ogre + 5 desert).
+
+**In game on 0.2.3 bytes (released launcher 0.2.110 primary EXIT:0, no override;
+forwarded EXIT:127 logged; game `native-7ec3f5b-fefcdcecd700`).** Census
+definitions in gate log. `/place feature yungsextras:swamp/cubbies/swamp_cubby_0`
+PASS EXIT:0: parsed body **48 blocks, 0 gray, 0 light-gray, cobblestone=6,
+candle_colours=2 (minecraft:brown_candle=1, minecraft:purple_candle=1),
+foreign=0**, green markers (untouched template state at the 2 candle cells)
+**0**, base row **12 stone-brick, 0 gray**. Control FAIL EXIT:1 parsed
+`Can't find element 'yungsextras:swamp/cubbies/swamp_cubby_0' in registry
+'minecraft:worldgen/feature'`. SELFTEST FAIL EXIT:1 naming observed census
+(48 body, cobblestone 6, candles 2 [candle+white that run], green_marker 0).
+Same bytes: pillar PASS (29 body, 0 gray, 0 foreign, base 12); arch PASS
+(15 body, 0 non-brick, 0 marker, leg 6); decoration PASS at -1127,67,-487
+(**12 body bricks, 0 markers, 6 leg bricks**). /place proof for cubby stated
+honestly; natural generation not claimed.
+
+**Package.** 0.2.2 (79,782 B, 3d5c9d54...) -> **0.2.3, 88,869 B, sha256
+`3c70220651db5f35c1042012043c9c33b5e9dc59d8f021567fcf5ad88adb241a`, 125
+entries**, byte-identical x2 forwarded. Ladder: unit 22, clippy 0, fmt clean
+(one scoped-local write after logged forwarded failure), generators
+(gen_cubby 18/18, gen_pillar 8/8, gen_worldgen 23/23, carry 199/199),
+check/fits full-7ec3f5b EXIT:0, verify 1/1 EXIT:0. 0.2.3 verified unused
+via registry API.
+
+### Changelog (0.2.3)
+
+> **0.2.3 — swamp_cubby places through a registered FeatureType.** The cubby
+> family (8 templates) now ships flat configured features, placed chains
+> (rarity 2000) and a biome modifier, placed by the same swamp placer as the
+> pillars with the upstream candle branch: each green candle marker becomes a
+> random colour from the 8-candle list with 1-4 candles and a 10 percent lit
+> roll, and cobblestone passes through untouched. Verified in game:
+> /place feature parsed 48 body blocks with 0 gray markers, 0 light-gray
+> markers, 0 untouched green candle markers and 0 foreign blocks,
+> cobblestone 6, candle colours brown and purple drawn, base row 12
+> stone-brick blocks; unmodded control refuses the id; pillar, arch and
+> decoration legs stay green. The other eight families remain carried-only.
+> Package 88,869 B, sha256
+> 3c70220651db5f35c1042012043c9c33b5e9dc59d8f021567fcf5ad88adb241a.
+
+## Next slice
+
+Gate swamp_double_arch (22 templates, chance 2400) on the same placer: read
+`SwampDoubleArchFeature.java` surface/corner rules first (its template is
+wider; corner checks and centred offset differ from pillar/cubby), then a
+one-family subset only if the placer shape covers it without new pin surface.
+Gap line: notes Gaps 2 (eight families place nowhere; double_arch is the
+largest Location family). Assertion: `/place feature
+yungsextras:swamp/double_arches/swamp_double_arch_0` parsed blocks with
+0 gray / 0 light-gray / 0 foreign over its census box (gate-derived),
+unmodded control parsed refusal exact, `SELFTEST=1` FAIL EXIT:1 naming
+observed; cubby/pillar/arch/decoration legs green same run. If its surface
+logic needs a missing primitive, close as blocked(symbol) with the cite.
