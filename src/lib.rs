@@ -2,19 +2,22 @@
 //!
 //! The swamp arch family is placed by the world generation from data
 //! (`data/yungsextras/worldgen/`, `data/yungsextras/neoforge/biome_modifier/`).
-//! The swamp pillar and cubby families additionally register native feature
-//! types (`yungsextras:swamp_pillar`, `yungsextras:swamp_cubby`): their
-//! placer replays the upstream swamp features — surface walk, four-corner
-//! air-depth refusal, centred template, then `SwampFeatureProcessor`
-//! (including the candle branch for cubbies) — over the embedded template
-//! tables in `src/pillar_templates.rs` / `src/cubby_templates.rs` (generated
-//! from the shipped `.nbt` files by `tools/gen_pillar.py` /
-//! `tools/gen_cubby.py`), because `FeatureContext` has no template loader.
+//! The swamp pillar, cubby, double-arch and church families additionally
+//! register native feature types (`yungsextras:swamp_pillar`,
+//! `yungsextras:swamp_cubby`, `yungsextras:swamp_double_arch`,
+//! `yungsextras:swamp_church`): their placer replays the upstream swamp
+//! features — surface walk, per-family air-depth corner refusals, centred
+//! template, then `SwampFeatureProcessor` (including the candle branch for
+//! cubbies and church) — over the embedded template tables
+//! (`src/*_templates.rs`, generated from the shipped `.nbt` files by the
+//! `tools/gen_*.py` scripts), because `FeatureContext` has no template loader.
 //! Nothing registers a block, an item or an entity.
 //!
 //! `src/runtime.rs` is the port's catalogue and pure swamp rules; this file
 //! is only the registration and the world-facing placer.
+pub mod church_templates;
 pub mod cubby_templates;
+pub mod doublearch_templates;
 pub mod pillar_templates;
 pub mod runtime;
 
@@ -99,9 +102,21 @@ impl FeatureType for PillarPlacer {
         let Some(DatapackValue::Text(location)) = context.config().get("location").cloned() else {
             return Ok(false);
         };
-        // One placer shape for both families: normalise either table set to
-        // (size, [(pos, block, props)]) and run the identical replay.
-        type View<'a> = ([i32; 3], Vec<([i32; 3], &'a str, &'a [(&'a str, &'a str)])>);
+        // One placer shape for all four families: normalise any table set to
+        // (size, [(pos, block, props)], check_form) and run the identical
+        // replay. Pillar/cubby check four corners (+3 square), double-arch
+        // only its two feet (+8 east), church its +12/+4 square.
+        #[derive(Clone, Copy)]
+        enum CheckForm {
+            Square,
+            EastWest,
+            Church,
+        }
+        type View<'a> = (
+            [i32; 3],
+            Vec<([i32; 3], &'a str, &'a [(&'a str, &'a str)])>,
+            CheckForm,
+        );
         let view: View;
         if let Some(template) = runtime::pillar_template(&location) {
             view = (
@@ -111,6 +126,7 @@ impl FeatureType for PillarPlacer {
                     .iter()
                     .map(|b| (b.pos, b.block, b.props))
                     .collect(),
+                CheckForm::Square,
             );
         } else if let Some(template) = runtime::cubby_template(&location) {
             view = (
@@ -120,12 +136,34 @@ impl FeatureType for PillarPlacer {
                     .iter()
                     .map(|b| (b.pos, b.block, b.props))
                     .collect(),
+                CheckForm::Square,
+            );
+        } else if let Some(template) = runtime::double_arch_template(&location) {
+            view = (
+                template.size,
+                template
+                    .blocks
+                    .iter()
+                    .map(|b| (b.pos, b.block, b.props))
+                    .collect(),
+                CheckForm::EastWest,
+            );
+        } else if let Some(template) = runtime::church_template(&location) {
+            view = (
+                template.size,
+                template
+                    .blocks
+                    .iter()
+                    .map(|b| (b.pos, b.block, b.props))
+                    .collect(),
+                CheckForm::Church,
             );
         } else {
             return Ok(false);
         }
-        let (size, blocks) = &view;
+        let (size, blocks, checks) = &view;
         let size = *size;
+        let checks = *checks;
         let is_empty = |context: &mut dyn FeatureContext, pos: [i32; 3]| {
             context.block(pos).is_some_and(|s| context.is_air(s))
         };
@@ -135,7 +173,18 @@ impl FeatureType for PillarPlacer {
             surface[1],
             surface[2] - size[2] / 2,
         ];
-        if !runtime::pillar_corners_clear(corner, &mut |pos| is_empty(context, pos)) {
+        let clear = match checks {
+            CheckForm::EastWest => {
+                runtime::double_arch_corners_clear(corner, &mut |pos| is_empty(context, pos))
+            }
+            CheckForm::Church => {
+                runtime::church_corners_clear(corner, &mut |pos| is_empty(context, pos))
+            }
+            CheckForm::Square => {
+                runtime::pillar_corners_clear(corner, &mut |pos| is_empty(context, pos))
+            }
+        };
+        if !clear {
             return Ok(false);
         }
         let at = |rel: [i32; 3]| [corner[0] + rel[0], corner[1] + rel[1], corner[2] + rel[2]];
@@ -246,6 +295,18 @@ impl Hooks for Mod {
                     .or_insert_with(|| registrar.block_key(block.block));
             }
         }
+        for template in doublearch_templates::DOUBLE_ARCHES {
+            for block in template.blocks {
+                keys.entry(block.block)
+                    .or_insert_with(|| registrar.block_key(block.block));
+            }
+        }
+        for template in church_templates::CHURCHES {
+            for block in template.blocks {
+                keys.entry(block.block)
+                    .or_insert_with(|| registrar.block_key(block.block));
+            }
+        }
         let location_field = || {
             vec![DatapackField::required(
                 "location",
@@ -257,6 +318,16 @@ impl Hooks for Mod {
             location_field(),
             PillarPlacer { keys: keys.clone() },
         );
-        registrar.register_feature_type("swamp_cubby", location_field(), PillarPlacer { keys });
+        registrar.register_feature_type(
+            "swamp_cubby",
+            location_field(),
+            PillarPlacer { keys: keys.clone() },
+        );
+        registrar.register_feature_type(
+            "swamp_double_arch",
+            location_field(),
+            PillarPlacer { keys: keys.clone() },
+        );
+        registrar.register_feature_type("swamp_church", location_field(), PillarPlacer { keys });
     }
 }

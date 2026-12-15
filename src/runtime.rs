@@ -114,14 +114,14 @@ pub const FAMILIES: [Family; 11] = [
         directory: "swamp/double_arch",
         templates: 22,
         config: Config::Location,
-        shipped: false,
+        shipped: true,
     },
     Family {
         feature_type: "yungsextras:swamp_church",
         directory: "swamp/misc",
         templates: 1,
         config: Config::Location,
-        shipped: false,
+        shipped: true,
     },
 ];
 
@@ -165,6 +165,8 @@ pub fn type_is_decodable(kind: &str) -> bool {
         || kind == "neoforge:add_features"
         || kind == PILLAR_FEATURE_TYPE
         || kind == CUBBY_FEATURE_TYPE
+        || kind == DOUBLE_ARCH_FEATURE_TYPE
+        || kind == CHURCH_FEATURE_TYPE
 }
 
 /// The registered feature type id for the swamp pillar family, stated in the
@@ -173,6 +175,55 @@ pub const PILLAR_FEATURE_TYPE: &str = "yungsextras:swamp_pillar";
 
 /// The registered feature type id for the swamp cubby family.
 pub const CUBBY_FEATURE_TYPE: &str = "yungsextras:swamp_cubby";
+
+/// The registered feature type id for the swamp double-arch family.
+pub const DOUBLE_ARCH_FEATURE_TYPE: &str = "yungsextras:swamp_double_arch";
+
+/// The registered feature type id for the swamp church family.
+pub const CHURCH_FEATURE_TYPE: &str = "yungsextras:swamp_church";
+
+/// The embedded church template a configured feature's `location` names.
+#[must_use]
+pub fn church_template(location: &str) -> Option<&'static crate::church_templates::ChurchTemplate> {
+    crate::church_templates::CHURCHES
+        .iter()
+        .find(|t| t.location == location)
+}
+
+/// Upstream church air-depth refusal: the four footprint corners at
+/// (0,0), (0,+4z), (+12x,0), (+12x,+4z) must not be empty 4 below.
+#[must_use]
+pub fn church_corners_clear(corner: [i32; 3], is_empty: &mut dyn FnMut([i32; 3]) -> bool) -> bool {
+    [corner]
+        .into_iter()
+        .chain([
+            [corner[0], corner[1], corner[2] + 4],
+            [corner[0] + 12, corner[1], corner[2]],
+            [corner[0] + 12, corner[1], corner[2] + 4],
+        ])
+        .all(|c| !is_empty([c[0], c[1] - 4, c[2]]))
+}
+
+/// The embedded double-arch template a configured feature's `location` names.
+#[must_use]
+pub fn double_arch_template(
+    location: &str,
+) -> Option<&'static crate::doublearch_templates::DoubleArchTemplate> {
+    crate::doublearch_templates::DOUBLE_ARCHES
+        .iter()
+        .find(|t| t.location == location)
+}
+
+/// Upstream double-arch air-depth refusal: only the west foot (corner) and
+/// the east foot (corner + 8 east) are checked, 4 below. No south checks.
+#[must_use]
+pub fn double_arch_corners_clear(
+    corner: [i32; 3],
+    is_empty: &mut dyn FnMut([i32; 3]) -> bool,
+) -> bool {
+    !is_empty([corner[0], corner[1] - 4, corner[2]])
+        && !is_empty([corner[0] + 8, corner[1] - 4, corner[2]])
+}
 
 /// Upstream `CANDLES` list, in draw order: a `nextInt(8)` draw picks by index.
 pub const CANDLE_COLOURS: [&str; 8] = [
@@ -616,10 +667,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(
-            files, 53,
-            "json files under data/ (36 arch/pillar + 8 + 8 + 1 cubby)"
-        );
+        assert_eq!(files, 101, "json files under data/ (98 + 1 + 1 + 1 church)");
         assert!(checked >= 60, "only {checked} types checked");
     }
 
@@ -676,8 +724,8 @@ mod tests {
         let blocked = blocked();
         assert_eq!(
             blocked.len(),
-            8,
-            "eight families carried only (pillar+cubby shipped)"
+            6,
+            "six families carried only (pillar+cubby+double_arch+church shipped)"
         );
         for (feature_type, reason) in blocked {
             assert!(reason.contains(feature_type), "{reason}");
@@ -686,11 +734,9 @@ mod tests {
         assert!(family("yungsextras:swamp_arch").is_some_and(|f| f.shipped));
         assert!(family("yungsextras:swamp_pillar").is_some_and(|f| f.shipped));
         assert!(family("yungsextras:swamp_cubby").is_some_and(|f| f.shipped));
-        assert!(
-            !family("yungsextras:swamp_double_arch")
-                .expect("double")
-                .shipped
-        );
+        assert!(family("yungsextras:swamp_double_arch").is_some_and(|f| f.shipped));
+        assert!(family("yungsextras:swamp_church").is_some_and(|f| f.shipped));
+        assert!(!family("yungsextras:swamp_ogre").expect("ogre").shipped);
         assert!(family("minecraft:template").is_none(), "not ours");
     }
 
@@ -1099,6 +1145,271 @@ mod tests {
         for id in &ids {
             assert!(id.starts_with("yungsextras:swamp/cubbies/"), "{id}");
         }
+        assert_eq!(values_of(&text, "step"), vec!["surface_structures"]);
+        assert_eq!(
+            values_of(&text, "biomes"),
+            vec!["#yungsextras:has_structure/swamp_structures"]
+        );
+    }
+
+    #[test]
+    fn double_arch_checks_are_east_west_feet_only() {
+        // Upstream: checks at corner (x-4) and corner+EAST 8 (x+4), 4-down.
+        // No south checks exist for this family (depth-1 templates).
+        let corner = [12, 76, 0];
+        assert!(
+            double_arch_corners_clear(corner, &mut |_| false),
+            "both feet solid below"
+        );
+        assert!(
+            !double_arch_corners_clear(corner, &mut |p: [i32; 3]| p == [12, 72, 0]),
+            "west foot 4-down air refuses"
+        );
+        assert!(
+            !double_arch_corners_clear(corner, &mut |p: [i32; 3]| p == [20, 72, 0]),
+            "east foot (+8) 4-down air refuses"
+        );
+        assert!(
+            double_arch_corners_clear(corner, &mut |p: [i32; 3]| p == [12, 72, 3]),
+            "south air does NOT refuse double-arch (no south checks)"
+        );
+        assert!(
+            double_arch_corners_clear(corner, &mut |p: [i32; 3]| p == [15, 72, 0]),
+            "interior +3 air does NOT refuse (that is the pillar square form)"
+        );
+    }
+
+    #[test]
+    fn double_arch_templates_match_the_shipped_nbt_census() {
+        // (index, height, total blocks); every template is 9xHx1 with 3 gray feet.
+        let expected: [(usize, i32, usize); 22] = [
+            (0, 6, 25),
+            (1, 6, 21),
+            (2, 6, 19),
+            (3, 6, 15),
+            (4, 6, 13),
+            (5, 5, 11),
+            (6, 5, 13),
+            (7, 5, 15),
+            (8, 5, 17),
+            (9, 5, 19),
+            (10, 6, 21),
+            (11, 6, 23),
+            (12, 6, 20),
+            (13, 6, 18),
+            (14, 6, 15),
+            (15, 6, 13),
+            (16, 5, 11),
+            (17, 6, 13),
+            (18, 6, 15),
+            (19, 6, 18),
+            (20, 6, 20),
+            (21, 6, 23),
+        ];
+        for (index, height, total) in expected {
+            let location = format!("yungsextras:swamp/double_arch/swamp_double_arch_{index}");
+            let t = double_arch_template(&location).unwrap_or_else(|| panic!("{location} table"));
+            assert_eq!(t.size, [9, height, 1], "{location} size");
+            assert_eq!(t.blocks.len(), total, "{location} blocks");
+            let count = |id: &str| t.blocks.iter().filter(|b| b.block == id).count();
+            assert_eq!(
+                count("minecraft:gray_stained_glass"),
+                3,
+                "{location} gray feet"
+            );
+            assert_eq!(
+                count("minecraft:light_gray_stained_glass"),
+                0,
+                "{location} light gray"
+            );
+            assert_eq!(
+                count("minecraft:green_candle"),
+                0,
+                "{location} candle markers"
+            );
+            for block in t.blocks {
+                assert!(
+                    block.pos[0] >= 0
+                        && block.pos[1] >= 0
+                        && block.pos[2] >= 0
+                        && block.pos[0] < 9
+                        && block.pos[1] < height
+                        && block.pos[2] < 1,
+                    "{location}: {:?} outside size",
+                    block.pos
+                );
+            }
+        }
+        assert!(double_arch_template("yungsextras:swamp/double_arch/nope").is_none());
+        assert!(double_arch_template("yungsextras:swamp/cubby/swamp_cubby_0").is_none());
+    }
+
+    fn shipped_double_arch_features() -> Vec<(PathBuf, String)> {
+        let dir = root().join("data/yungsextras/worldgen/feature/swamp/double_arches");
+        files_under(&dir)
+            .into_iter()
+            .map(|p| {
+                let text = fs::read_to_string(&p).expect("double arch feature reads");
+                (p, text)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn shipped_double_arches_use_the_registered_feature_type_flat() {
+        let arches = shipped_double_arch_features();
+        assert_eq!(arches.len(), 22, "shipped double arch features");
+        for (path, text) in &arches {
+            assert_eq!(
+                values_of(text, "type").first().copied(),
+                Some(DOUBLE_ARCH_FEATURE_TYPE),
+                "{path:?}"
+            );
+            assert!(!text.contains("\"config\""), "{path:?} nested config");
+            let location = values_of(text, "location");
+            assert_eq!(location.len(), 1, "{path:?}");
+            assert!(
+                location[0].starts_with("yungsextras:swamp/double_arch/"),
+                "{}",
+                location[0]
+            );
+            assert!(
+                double_arch_template(location[0]).is_some(),
+                "{} table",
+                location[0]
+            );
+        }
+    }
+
+    #[test]
+    fn shipped_double_arch_chains_keep_upstream_without_rng_initializer() {
+        let dir = root().join("data/yungsextras/worldgen/placed_feature/swamp/double_arches");
+        let shipped = files_under(&dir);
+        assert_eq!(shipped.len(), 22, "shipped double arch chains");
+        for path in shipped {
+            let text = fs::read_to_string(&path).expect("placed double arch reads");
+            assert!(!text.contains("rng_initializer"), "{path:?}");
+            assert_eq!(
+                values_of(&text, "type"),
+                vec![
+                    "minecraft:rarity_filter",
+                    "minecraft:in_square",
+                    "minecraft:heightmap",
+                    "minecraft:biome"
+                ],
+                "{path:?}"
+            );
+            assert_eq!(values_of(&text, "chance"), vec!["2400"], "{path:?}");
+        }
+    }
+
+    #[test]
+    fn shipped_double_arch_modifier_lists_exactly_the_shipped_chains() {
+        let path = root().join("data/yungsextras/neoforge/biome_modifier/swamp_double_arches.json");
+        let text = fs::read_to_string(&path).expect("double arch modifier reads");
+        let ids = values_of(&text, "features");
+        assert_eq!(ids.len(), 22, "twenty-two double arch ids: {ids:?}");
+        for id in &ids {
+            assert!(id.starts_with("yungsextras:swamp/double_arches/"), "{id}");
+        }
+        assert_eq!(values_of(&text, "step"), vec!["surface_structures"]);
+        assert_eq!(
+            values_of(&text, "biomes"),
+            vec!["#yungsextras:has_structure/swamp_structures"]
+        );
+    }
+
+    #[test]
+    fn church_checks_are_the_twelve_by_four_square() {
+        // Upstream: checks at corner, +4 south, +12 east, +4s/+12e, all 4-down.
+        let corner = [10, 76, -2];
+        assert!(church_corners_clear(corner, &mut |_| false), "all solid");
+        for cell in [[10, 72, -2], [10, 72, 2], [22, 72, -2], [22, 72, 2]] {
+            assert!(
+                !church_corners_clear(corner, &mut |p: [i32; 3]| p == cell),
+                "air at {cell:?} refuses"
+            );
+        }
+        assert!(
+            church_corners_clear(corner, &mut |p: [i32; 3]| p == [13, 72, 0]),
+            "interior +3 air does NOT refuse church"
+        );
+        assert!(
+            church_corners_clear(corner, &mut |p: [i32; 3]| p == [18, 72, -2]),
+            "double-arch +8 point does NOT refuse church"
+        );
+    }
+
+    #[test]
+    fn church_template_matches_the_shipped_nbt_census() {
+        let t = church_template("yungsextras:swamp/misc/swamp_church").expect("church table");
+        assert_eq!(t.size, [13, 13, 5]);
+        assert_eq!(t.blocks.len(), 273);
+        let count = |id: &str| t.blocks.iter().filter(|b| b.block == id).count();
+        assert_eq!(count("minecraft:gray_stained_glass"), 61);
+        assert_eq!(count("minecraft:light_gray_stained_glass"), 32);
+        assert_eq!(count("minecraft:green_candle"), 7);
+        assert_eq!(count("minecraft:cobblestone"), 14);
+        assert!(
+            t.blocks
+                .iter()
+                .filter(|b| b.block == "minecraft:gray_stained_glass")
+                .all(|b| b.pos[1] == 0),
+            "all gray markers sit in the base layer"
+        );
+        for block in t.blocks {
+            assert!(
+                block.pos[0] >= 0
+                    && block.pos[0] < 13
+                    && block.pos[1] >= 0
+                    && block.pos[1] < 13
+                    && block.pos[2] >= 0
+                    && block.pos[2] < 5,
+                "{:?} outside size",
+                block.pos
+            );
+        }
+        assert!(church_template("yungsextras:swamp/misc/nope").is_none());
+        assert!(church_template("yungsextras:swamp/cubby/swamp_cubby_0").is_none());
+    }
+
+    #[test]
+    fn shipped_church_uses_the_registered_feature_type_flat() {
+        let path = root().join("data/yungsextras/worldgen/feature/swamp/misc/swamp_church.json");
+        let text = fs::read_to_string(&path).expect("church feature reads");
+        assert_eq!(
+            values_of(&text, "type").first().copied(),
+            Some(CHURCH_FEATURE_TYPE)
+        );
+        assert!(!text.contains("\"config\""), "nested config wrapper kept");
+        assert_eq!(
+            values_of(&text, "location"),
+            vec!["yungsextras:swamp/misc/swamp_church"]
+        );
+    }
+
+    #[test]
+    fn shipped_church_chain_and_modifier_follow_upstream() {
+        let placed =
+            root().join("data/yungsextras/worldgen/placed_feature/swamp/misc/swamp_church.json");
+        let text = fs::read_to_string(&placed).expect("placed church reads");
+        assert!(!text.contains("rng_initializer"));
+        assert_eq!(
+            values_of(&text, "type"),
+            vec![
+                "minecraft:rarity_filter",
+                "minecraft:in_square",
+                "minecraft:heightmap",
+                "minecraft:biome"
+            ]
+        );
+        assert_eq!(values_of(&text, "chance"), vec!["3000"]);
+        let path = root().join("data/yungsextras/neoforge/biome_modifier/swamp_church.json");
+        let text = fs::read_to_string(&path).expect("church modifier reads");
+        assert_eq!(
+            values_of(&text, "features"),
+            vec!["yungsextras:swamp/misc/swamp_church"]
+        );
         assert_eq!(values_of(&text, "step"), vec!["surface_structures"]);
         assert_eq!(
             values_of(&text, "biomes"),
