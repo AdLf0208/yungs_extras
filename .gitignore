@@ -5,3 +5,13 @@
 /Cargo.lock
 __pycache__/
 *.pyc
+.e2e/
+.e2e-env
+.minecraft/
+.launcher-bin/
+.launcher-pinbuilt/
+e2e-shots/
+.sdk-cache/
+.horizon/
+.hmod-tool/
+target/

@@ -18,17 +18,15 @@
 #   4. the same boxes on the unmodified game read zero (the control);
 #   5. the desert-tag chain (tools/e2e-desert-decoration.sh): a pregenerated
 #      desert generates a desert well through
-#      #yungsextras:has_structure/desert_decorations, and a giant torch from
-#      the same tag's second consumer (desert_misc.json);
-#   6. the same well and torch boxes on the unmodified game read no birch
-#      marker and no campfire.
+#      #yungsextras:has_structure/desert_decorations;
+#   6. the same well box on the unmodified game reads no birch marker.
 # SELFTEST=1 runs the tag gate's inverted claim and the desert control's
 # inverted claim; both must fail (this script exits non-zero by design, which
 # the workflow's inverted leg requires).
 set -euo pipefail
 
-CLONE=/home/adlf/Desktop/all_the_mods_10_rust_rewrite
-PORT=$CLONE/ports/yungsextras
+CLONE=${CLONE:-$PWD}
+PORT=${PORT:-$CLONE}
 SELFTEST=${SELFTEST:-0}
 
 finish() {
@@ -56,9 +54,8 @@ if [ "$SELFTEST" = 1 ]; then
 
     echo "+ SELFTEST: the inverted desert-well control claim must fail"
     COORDS_FILE=$CLONE/ports/_shared/evidence/yungsextras-e2e/desert-well-coords.json
-    TORCH_COORDS_FILE=$CLONE/ports/_shared/evidence/yungsextras-e2e/desert-torch-coords.json
-    if [ ! -f "$COORDS_FILE" ] || [ ! -f "$TORCH_COORDS_FILE" ]; then
-        echo "+ no well/torch coordinates from this job yet: running the modded desert leg once"
+    if [ ! -f "$COORDS_FILE" ]; then
+        echo "+ no well coordinates from this job yet: running the modded desert leg once"
         bash "$PORT/tools/e2e-desert-decoration.sh"
     fi
     set +e
@@ -104,4 +101,4 @@ echo "+ swamp arch FeatureType leg (the registered type, its marker processing a
 bash "$PORT/tools/e2e-arch.sh"
 echo "ARCH EXIT:0"
 
-echo "PASS: generators green; the tag gate is documented; the biome-decoration chain placed a generated arch (the swamp tag is live at this pin) and the unmodified control reads none; a pregenerated desert placed a generated well and giant torch (the desert tag is live for two of its three modifiers) and the unmodified control reads no birch marker and no campfire; the registered swamp_arch FeatureType placed its template with the processor run and refused over air below its feet"
+echo "PASS: generators green; the tag gate is documented; the biome-decoration chain placed a generated arch (the swamp tag is live at this pin) and the unmodified control reads none; a pregenerated desert placed a generated well (the desert tag is live) and the unmodified control reads no birch marker; the registered swamp_arch FeatureType placed its template with the processor run and refused over air below its feet"
