@@ -1,25 +1,31 @@
 //! YUNG's Extras — the one `impl Hooks` at the crate root.
 //!
-//! The swamp arch family is placed by the world generation from data
-//! (`data/yungsextras/worldgen/`, `data/yungsextras/neoforge/biome_modifier/`).
-//! The swamp pillar, cubby, double-arch and church families additionally
-//! register native feature types (`yungsextras:swamp_pillar`,
-//! `yungsextras:swamp_cubby`, `yungsextras:swamp_double_arch`,
-//! `yungsextras:swamp_church`): their placer replays the upstream swamp
-//! features — surface walk, per-family air-depth corner refusals, centred
-//! template, then `SwampFeatureProcessor` (including the candle branch for
-//! cubbies and church) — over the embedded template tables
-//! (`src/*_templates.rs`, generated from the shipped `.nbt` files by the
-//! `tools/gen_*.py` scripts), because `FeatureContext` has no template loader.
-//! Nothing registers a block, an item or an entity.
+//! All eleven families register native feature types (`yungsextras:swamp_arch`,
+//! `yungsextras:swamp_pillar`, `yungsextras:swamp_cubby`,
+//! `yungsextras:swamp_double_arch`, `yungsextras:swamp_church`,
+//! `yungsextras:swamp_ogre`, `yungsextras:desert_well`,
+//! `yungsextras:desert_obelisk`, `yungsextras:desert_ruins_0`,
+//! `yungsextras:desert_giant_torch`, `yungsextras:desert_chillzone`): their placer
+//! replays the upstream features — surface walk, per-family corner refusals,
+//! centred template, then the family's processor (`SwampFeatureProcessor`
+//! including the candle branch for cubbies and church; `DesertWellProcessor`
+//! for wells; none for obelisks and the Computed desert families) — over the
+//! embedded template tables (`src/*_templates.rs`, generated from the shipped
+//! `.nbt` files by the `tools/gen_*.py` scripts), because `FeatureContext` has
+//! no template loader. Nothing registers a block, an item or an entity.
 //!
 //! `src/runtime.rs` is the port's catalogue and pure swamp rules; this file
 //! is only the registration and the world-facing placer.
+pub mod arch_templates;
 pub mod church_templates;
+pub mod computed_templates;
 pub mod cubby_templates;
 pub mod doublearch_templates;
+pub mod obelisks_templates;
+pub mod ogre_templates;
 pub mod pillar_templates;
 pub mod runtime;
+pub mod wells_templates;
 
 use mod_api::{
     BlockKey, BlockUpdateFlags, DatapackField, DatapackFieldKind, DatapackValue, FeatureContext,
@@ -35,6 +41,10 @@ struct Mod;
 /// given seed, origin, config and draws.
 struct PillarPlacer {
     keys: HashMap<&'static str, BlockKey>,
+    /// For the Computed desert families: the fixed template id this placer
+    /// instance serves (their config is empty; `FeatureContext` exposes only
+    /// the config, so the type identity rides on the placer itself).
+    fixed: Option<&'static str>,
 }
 
 const PILLAR_OUTPUTS: &[&str] = &[
@@ -43,6 +53,8 @@ const PILLAR_OUTPUTS: &[&str] = &[
     "minecraft:cracked_stone_bricks",
     "minecraft:stone_brick_stairs",
     "minecraft:mossy_stone_brick_stairs",
+    "minecraft:suspicious_sand",
+    "minecraft:sand",
 ];
 
 const FACINGS: [&str; 4] = ["north", "south", "west", "east"];
@@ -99,18 +111,36 @@ impl FeatureType for PillarPlacer {
         context: &mut dyn FeatureContext,
         origin: [i32; 3],
     ) -> Result<bool, FeatureError> {
-        let Some(DatapackValue::Text(location)) = context.config().get("location").cloned() else {
-            return Ok(false);
+        let location: String = if let Some(id) = self.fixed {
+            id.to_string()
+        } else {
+            match context.config().get("location").cloned() {
+                Some(DatapackValue::Text(location)) => location,
+                _ => return Ok(false),
+            }
         };
-        // One placer shape for all four families: normalise any table set to
+        // One placer shape for all eleven families: normalise any table set to
         // (size, [(pos, block, props)], check_form) and run the identical
-        // replay. Pillar/cubby check four corners (+3 square), double-arch
-        // only its two feet (+8 east), church its +12/+4 square.
-        #[derive(Clone, Copy)]
+        // replay. Arch/double-arch check their feet only (+4 / +8 east), pillar
+        // and cubby four corners (+3 square), church its +12/+4 square, ogre its
+        // surface-level corners (no 4-down move upstream), wells their
+        // 7-deep sand/diagonal test with the template centred 6 below,
+        // obelisks their surface-level solid corners with the template
+        // centred on the cell above the surface, and the three Computed
+        // desert families their own surface-level solid cells (ruins centred
+        // at the surface, torch/chillzone above).
+        #[derive(Clone, Copy, PartialEq, Eq)]
         enum CheckForm {
+            Arch,
             Square,
             EastWest,
             Church,
+            Ogre,
+            Well,
+            Obelisk,
+            Ruins,
+            Torch,
+            Chillzone,
         }
         type View<'a> = (
             [i32; 3],
@@ -118,7 +148,17 @@ impl FeatureType for PillarPlacer {
             CheckForm,
         );
         let view: View;
-        if let Some(template) = runtime::pillar_template(&location) {
+        if let Some(template) = runtime::arch_template(&location) {
+            view = (
+                template.size,
+                template
+                    .blocks
+                    .iter()
+                    .map(|b| (b.pos, b.block, b.props))
+                    .collect(),
+                CheckForm::Arch,
+            );
+        } else if let Some(template) = runtime::pillar_template(&location) {
             view = (
                 template.size,
                 template
@@ -158,6 +198,53 @@ impl FeatureType for PillarPlacer {
                     .collect(),
                 CheckForm::Church,
             );
+        } else if let Some(template) = runtime::ogre_template(&location) {
+            view = (
+                template.size,
+                template
+                    .blocks
+                    .iter()
+                    .map(|b| (b.pos, b.block, b.props))
+                    .collect(),
+                CheckForm::Ogre,
+            );
+        } else if let Some(template) = runtime::well_template(&location) {
+            view = (
+                template.size,
+                template
+                    .blocks
+                    .iter()
+                    .map(|b| (b.pos, b.block, b.props))
+                    .collect(),
+                CheckForm::Well,
+            );
+        } else if let Some(template) = runtime::obelisk_template(&location) {
+            view = (
+                template.size,
+                template
+                    .blocks
+                    .iter()
+                    .map(|b| (b.pos, b.block, b.props))
+                    .collect(),
+                CheckForm::Obelisk,
+            );
+        } else if let Some(template) = runtime::computed_template(&location) {
+            let form = if location.ends_with("ruins_0") {
+                CheckForm::Ruins
+            } else if location.ends_with("giant_torch") {
+                CheckForm::Torch
+            } else {
+                CheckForm::Chillzone
+            };
+            view = (
+                template.size,
+                template
+                    .blocks
+                    .iter()
+                    .map(|b| (b.pos, b.block, b.props))
+                    .collect(),
+                form,
+            );
         } else {
             return Ok(false);
         }
@@ -167,13 +254,40 @@ impl FeatureType for PillarPlacer {
         let is_empty = |context: &mut dyn FeatureContext, pos: [i32; 3]| {
             context.block(pos).is_some_and(|s| context.is_air(s))
         };
-        let surface = runtime::pillar_surface(origin, &mut |pos| is_empty(context, pos));
-        let corner = [
-            surface[0] - size[0] / 2,
-            surface[1],
-            surface[2] - size[2] / 2,
-        ];
+        let surface = if checks == CheckForm::Well {
+            runtime::well_surface(origin, &mut |pos| is_empty(context, pos))
+        } else {
+            runtime::pillar_surface(origin, &mut |pos| is_empty(context, pos))
+        };
+        if matches!(
+            checks,
+            CheckForm::Well
+                | CheckForm::Obelisk
+                | CheckForm::Ruins
+                | CheckForm::Torch
+                | CheckForm::Chillzone
+        ) {
+            // Upstream SAND-tag test at the surface block.
+            let sand_tag = mod_api::Identifier::parse("minecraft:sand")
+                .ok()
+                .and_then(|id| mod_api::__private::tag_key(&id));
+            let on_sand =
+                sand_tag.is_some_and(|tag| context.block_in_tag(surface, tag) == Some(true));
+            if !on_sand {
+                return Ok(false);
+            }
+        }
+        let corner_y = match checks {
+            CheckForm::Well => surface[1] - 6,
+            // Upstream: createTemplateFromCenter(..., surfacePos.above()).
+            CheckForm::Obelisk | CheckForm::Torch | CheckForm::Chillzone => surface[1] + 1,
+            _ => surface[1],
+        };
+        let corner = [surface[0] - size[0] / 2, corner_y, surface[2] - size[2] / 2];
         let clear = match checks {
+            CheckForm::Arch => {
+                runtime::arch_corners_clear(corner, &mut |pos| is_empty(context, pos))
+            }
             CheckForm::EastWest => {
                 runtime::double_arch_corners_clear(corner, &mut |pos| is_empty(context, pos))
             }
@@ -183,6 +297,32 @@ impl FeatureType for PillarPlacer {
             CheckForm::Square => {
                 runtime::pillar_corners_clear(corner, &mut |pos| is_empty(context, pos))
             }
+            CheckForm::Ogre => {
+                runtime::ogre_corners_clear(corner, &mut |pos| is_empty(context, pos))
+            }
+            CheckForm::Well => {
+                let radius = match context.config().get("radius") {
+                    Some(DatapackValue::Int(r)) => *r as i32,
+                    _ => 0,
+                };
+                runtime::well_deep_clear(surface, radius, &mut |pos| is_empty(context, pos))
+            }
+            CheckForm::Obelisk => runtime::obelisk_checks_ok(surface, &mut |pos| {
+                context.block(pos).is_some_and(|s| !context.is_air(s))
+                    && !self.fillable(context, pos)
+            }),
+            CheckForm::Ruins => runtime::ruins_checks_ok(surface, &mut |pos| {
+                context.block(pos).is_some_and(|s| !context.is_air(s))
+                    && !self.fillable(context, pos)
+            }),
+            CheckForm::Torch => runtime::torch_checks_ok(surface, &mut |pos| {
+                context.block(pos).is_some_and(|s| !context.is_air(s))
+                    && !self.fillable(context, pos)
+            }),
+            CheckForm::Chillzone => runtime::chillzone_checks_ok(surface, &mut |pos| {
+                context.block(pos).is_some_and(|s| !context.is_air(s))
+                    && !self.fillable(context, pos)
+            }),
         };
         if !clear {
             return Ok(false);
@@ -194,6 +334,62 @@ impl FeatureType for PillarPlacer {
         let mut placed = false;
         for &(pos, block, props) in blocks {
             placed |= self.set(context, at(pos), block, props);
+        }
+        if checks == CheckForm::Well {
+            // Phase 2 (wells): DesertWellProcessor, in upstream draw order.
+            // Suspicious sand places as a block; its loot-table BE assignment
+            // is blocked(FeatureContext::block_entity) — unbacked at this pin,
+            // so brushed suspicious sand yields nothing (recorded deviation).
+            let max_sus = runtime::sus_limit(context.random().next_int_bound(3));
+            let mut sus_placed: i64 = 0;
+            let mut changed: Vec<[i32; 3]> = Vec::new();
+            for &(rel, _, _) in blocks
+                .iter()
+                .filter(|&&(_, b, _)| b == "minecraft:brown_stained_glass")
+            {
+                let pos = at(rel);
+                if sus_placed < max_sus && runtime::brown_converts(context.random().next_float()) {
+                    // Count only writes the world accepted: the pin's live
+                    // feature world can refuse a set_block silently (false),
+                    // observed hosted at the template base centre. A refused
+                    // suspicious write falls back to sand and is retried by
+                    // the ensure pass below.
+                    if self.set(context, pos, "minecraft:suspicious_sand", &[]) {
+                        sus_placed += 1;
+                        continue;
+                    }
+                    placed |= self.set(context, pos, "minecraft:sand", &[]);
+                    changed.push(pos);
+                } else {
+                    placed |= self.set(context, pos, "minecraft:sand", &[]);
+                    changed.push(pos);
+                }
+            }
+            for pos in &changed {
+                if sus_placed >= 2 {
+                    break;
+                }
+                if self.set(context, *pos, "minecraft:suspicious_sand", &[]) {
+                    sus_placed += 1;
+                }
+            }
+            let mut extra = runtime::sus_limit(context.random().next_int_bound(3));
+            for &(rel, _, _) in blocks
+                .iter()
+                .filter(|&&(_, b, _)| b == "minecraft:yellow_stained_glass")
+            {
+                let pos = at(rel);
+                if extra > 0 && runtime::yellow_converts(context.random().next_float()) {
+                    if self.set(context, pos, "minecraft:suspicious_sand", &[]) {
+                        extra -= 1;
+                        continue;
+                    }
+                    placed |= self.set(context, pos, "minecraft:sand", &[]);
+                } else {
+                    placed |= self.set(context, pos, "minecraft:sand", &[]);
+                }
+            }
+            return Ok(placed);
         }
         // Phase 2: SwampFeatureProcessor, in upstream order.
         for &(rel, _, _) in blocks
@@ -289,6 +485,12 @@ impl Hooks for Mod {
                     .or_insert_with(|| registrar.block_key(block.block));
             }
         }
+        for template in arch_templates::ARCHES {
+            for block in template.blocks {
+                keys.entry(block.block)
+                    .or_insert_with(|| registrar.block_key(block.block));
+            }
+        }
         for template in cubby_templates::CUBBIES {
             for block in template.blocks {
                 keys.entry(block.block)
@@ -307,6 +509,30 @@ impl Hooks for Mod {
                     .or_insert_with(|| registrar.block_key(block.block));
             }
         }
+        for template in ogre_templates::OGRES {
+            for block in template.blocks {
+                keys.entry(block.block)
+                    .or_insert_with(|| registrar.block_key(block.block));
+            }
+        }
+        for template in computed_templates::COMPUTED {
+            for block in template.blocks {
+                keys.entry(block.block)
+                    .or_insert_with(|| registrar.block_key(block.block));
+            }
+        }
+        for template in obelisks_templates::OBELISKS {
+            for block in template.blocks {
+                keys.entry(block.block)
+                    .or_insert_with(|| registrar.block_key(block.block));
+            }
+        }
+        for template in wells_templates::WELLS {
+            for block in template.blocks {
+                keys.entry(block.block)
+                    .or_insert_with(|| registrar.block_key(block.block));
+            }
+        }
         let location_field = || {
             vec![DatapackField::required(
                 "location",
@@ -314,20 +540,94 @@ impl Hooks for Mod {
             )]
         };
         registrar.register_feature_type(
+            "swamp_arch",
+            location_field(),
+            PillarPlacer {
+                keys: keys.clone(),
+                fixed: None,
+            },
+        );
+        registrar.register_feature_type(
             "swamp_pillar",
             location_field(),
-            PillarPlacer { keys: keys.clone() },
+            PillarPlacer {
+                keys: keys.clone(),
+                fixed: None,
+            },
         );
         registrar.register_feature_type(
             "swamp_cubby",
             location_field(),
-            PillarPlacer { keys: keys.clone() },
+            PillarPlacer {
+                keys: keys.clone(),
+                fixed: None,
+            },
         );
         registrar.register_feature_type(
             "swamp_double_arch",
             location_field(),
-            PillarPlacer { keys: keys.clone() },
+            PillarPlacer {
+                keys: keys.clone(),
+                fixed: None,
+            },
         );
-        registrar.register_feature_type("swamp_church", location_field(), PillarPlacer { keys });
+        registrar.register_feature_type(
+            "swamp_church",
+            location_field(),
+            PillarPlacer {
+                keys: keys.clone(),
+                fixed: None,
+            },
+        );
+        registrar.register_feature_type(
+            "swamp_ogre",
+            location_field(),
+            PillarPlacer {
+                keys: keys.clone(),
+                fixed: None,
+            },
+        );
+        registrar.register_feature_type(
+            "desert_obelisk",
+            location_field(),
+            PillarPlacer {
+                keys: keys.clone(),
+                fixed: None,
+            },
+        );
+        // Computed desert families: NoneFeatureConfiguration upstream — no
+        // fields; the fixed template rides on the placer instance.
+        registrar.register_feature_type(
+            "desert_ruins_0",
+            vec![],
+            PillarPlacer {
+                keys: keys.clone(),
+                fixed: Some("yungsextras:desert/misc/ruins_0"),
+            },
+        );
+        registrar.register_feature_type(
+            "desert_giant_torch",
+            vec![],
+            PillarPlacer {
+                keys: keys.clone(),
+                fixed: Some("yungsextras:desert/misc/giant_torch"),
+            },
+        );
+        registrar.register_feature_type(
+            "desert_chillzone",
+            vec![],
+            PillarPlacer {
+                keys: keys.clone(),
+                fixed: Some("yungsextras:desert/misc/chillzone"),
+            },
+        );
+        registrar.register_feature_type(
+            "desert_well",
+            vec![
+                DatapackField::required("location", DatapackFieldKind::Identifier),
+                DatapackField::required("radius", DatapackFieldKind::Int { min: 0, max: 16 }),
+            ],
+            PillarPlacer { keys, fixed: None },
+        );
     }
 }

@@ -51,35 +51,35 @@ pub const FAMILIES: [Family; 11] = [
         directory: "desert/wells",
         templates: 9,
         config: Config::LocationAndRadius,
-        shipped: false,
+        shipped: true,
     },
     Family {
         feature_type: "yungsextras:desert_obelisk",
         directory: "desert/obelisk",
         templates: 4,
         config: Config::Location,
-        shipped: false,
+        shipped: true,
     },
     Family {
         feature_type: "yungsextras:desert_giant_torch",
         directory: "desert/misc",
         templates: 1,
         config: Config::Computed,
-        shipped: false,
+        shipped: true,
     },
     Family {
         feature_type: "yungsextras:desert_ruins_0",
         directory: "desert/misc",
         templates: 1,
         config: Config::Computed,
-        shipped: false,
+        shipped: true,
     },
     Family {
         feature_type: "yungsextras:desert_chillzone",
         directory: "desert/misc",
         templates: 1,
         config: Config::Computed,
-        shipped: false,
+        shipped: true,
     },
     Family {
         feature_type: "yungsextras:swamp_pillar",
@@ -93,7 +93,7 @@ pub const FAMILIES: [Family; 11] = [
         directory: "swamp/misc",
         templates: 1,
         config: Config::Location,
-        shipped: false,
+        shipped: true,
     },
     Family {
         feature_type: "yungsextras:swamp_cubby",
@@ -167,6 +167,13 @@ pub fn type_is_decodable(kind: &str) -> bool {
         || kind == CUBBY_FEATURE_TYPE
         || kind == DOUBLE_ARCH_FEATURE_TYPE
         || kind == CHURCH_FEATURE_TYPE
+        || kind == OGRE_FEATURE_TYPE
+        || kind == DESERT_WELL_FEATURE_TYPE
+        || kind == OBELISK_FEATURE_TYPE
+        || kind == RUINS_FEATURE_TYPE
+        || kind == TORCH_FEATURE_TYPE
+        || kind == CHILLZONE_FEATURE_TYPE
+        || kind == ARCH_FEATURE_TYPE
 }
 
 /// The registered feature type id for the swamp pillar family, stated in the
@@ -179,8 +186,191 @@ pub const CUBBY_FEATURE_TYPE: &str = "yungsextras:swamp_cubby";
 /// The registered feature type id for the swamp double-arch family.
 pub const DOUBLE_ARCH_FEATURE_TYPE: &str = "yungsextras:swamp_double_arch";
 
+/// The registered feature type id for the swamp arch family: the last family
+/// moved off vanilla's `minecraft:template` configured feature, so its placer
+/// can replay upstream's two 4-down foot checks.
+pub const ARCH_FEATURE_TYPE: &str = "yungsextras:swamp_arch";
+
 /// The registered feature type id for the swamp church family.
 pub const CHURCH_FEATURE_TYPE: &str = "yungsextras:swamp_church";
+
+/// The registered feature type id for the swamp ogre family.
+pub const OGRE_FEATURE_TYPE: &str = "yungsextras:swamp_ogre";
+
+/// The registered feature type id for the desert well family.
+pub const DESERT_WELL_FEATURE_TYPE: &str = "yungsextras:desert_well";
+
+/// The registered feature type id for the desert obelisk family.
+pub const OBELISK_FEATURE_TYPE: &str = "yungsextras:desert_obelisk";
+
+/// The registered feature type id for the Computed desert ruins family.
+pub const RUINS_FEATURE_TYPE: &str = "yungsextras:desert_ruins_0";
+
+/// The registered feature type id for the Computed desert giant torch family.
+pub const TORCH_FEATURE_TYPE: &str = "yungsextras:desert_giant_torch";
+
+/// The registered feature type id for the Computed desert chillzone family.
+pub const CHILLZONE_FEATURE_TYPE: &str = "yungsextras:desert_chillzone";
+
+/// The embedded Computed desert template a fixed template id names.
+#[must_use]
+pub fn computed_template(
+    location: &str,
+) -> Option<&'static crate::computed_templates::ComputedTemplate> {
+    crate::computed_templates::COMPUTED
+        .iter()
+        .find(|t| t.location == location)
+}
+
+/// Upstream ruins terrain test (`DesertSmallRuinsFeature` :46-56): the four
+/// cells rel the surface at (-2,-2), (-2,+1), (+1,-2), (+1,+1) must be SOLID
+/// at surface level (same cells as the obelisk; the template centres AT the
+/// surface, not above it).
+#[must_use]
+pub fn ruins_checks_ok(surface: [i32; 3], is_solid: &mut dyn FnMut([i32; 3]) -> bool) -> bool {
+    obelisk_checks_ok(surface, is_solid)
+}
+
+/// Upstream giant torch terrain test (`DesertGiantTorchFeature` :46-56): the
+/// four cells rel the surface at (-1,-1), (0,-1), (-1,0), (0,0) must be SOLID
+/// at surface level.
+#[must_use]
+pub fn torch_checks_ok(surface: [i32; 3], is_solid: &mut dyn FnMut([i32; 3]) -> bool) -> bool {
+    [
+        [surface[0] - 1, surface[1], surface[2] - 1],
+        [surface[0], surface[1], surface[2] - 1],
+        [surface[0] - 1, surface[1], surface[2]],
+        [surface[0], surface[1], surface[2]],
+    ]
+    .into_iter()
+    .all(is_solid)
+}
+
+/// Upstream chillzone terrain test (`ChillzoneDesertFeature` :46-56): the
+/// four cells rel the surface at (-1,0), (+1,+1), (0,-1), (+1,0) must be
+/// SOLID at surface level.
+#[must_use]
+pub fn chillzone_checks_ok(surface: [i32; 3], is_solid: &mut dyn FnMut([i32; 3]) -> bool) -> bool {
+    [
+        [surface[0] - 1, surface[1], surface[2]],
+        [surface[0] + 1, surface[1], surface[2] + 1],
+        [surface[0], surface[1], surface[2] - 1],
+        [surface[0] + 1, surface[1], surface[2]],
+    ]
+    .into_iter()
+    .all(is_solid)
+}
+
+/// The embedded desert obelisk template a configured feature's `location` names.
+#[must_use]
+pub fn obelisk_template(
+    location: &str,
+) -> Option<&'static crate::obelisks_templates::ObeliskTemplate> {
+    crate::obelisks_templates::OBELISKS
+        .iter()
+        .find(|t| t.location == location)
+}
+
+/// Upstream obelisk terrain test (`DesertObeliskFeature`): the four cells
+/// rel the surface at (-2,-2), (-2,+1), (+1,-2), (+1,+1) must be SOLID at
+/// surface level (no 4-down move, unlike the swamp families).
+#[must_use]
+pub fn obelisk_checks_ok(surface: [i32; 3], is_solid: &mut dyn FnMut([i32; 3]) -> bool) -> bool {
+    [
+        [surface[0] - 2, surface[1], surface[2] - 2],
+        [surface[0] - 2, surface[1], surface[2] + 1],
+        [surface[0] + 1, surface[1], surface[2] - 2],
+        [surface[0] + 1, surface[1], surface[2] + 1],
+    ]
+    .into_iter()
+    .all(is_solid)
+}
+
+/// The embedded desert well template a configured feature's `location` names.
+#[must_use]
+pub fn well_template(location: &str) -> Option<&'static crate::wells_templates::WellsTemplate> {
+    crate::wells_templates::WELLS
+        .iter()
+        .find(|t| t.location == location)
+}
+
+/// Upstream well surface search: walk down while empty and `y > 7`.
+#[must_use]
+pub fn well_surface(origin: [i32; 3], is_empty: &mut dyn FnMut([i32; 3]) -> bool) -> [i32; 3] {
+    let mut pos = origin;
+    while is_empty(pos) && pos[1] > 7 {
+        pos[1] -= 1;
+    }
+    pos
+}
+
+/// Upstream well terrain test: centre column and the four (+/-radius,
+/// +/-radius) diagonals must be non-empty at every depth 1..=7.
+#[must_use]
+pub fn well_deep_clear(
+    surface: [i32; 3],
+    radius: i32,
+    is_empty: &mut dyn FnMut([i32; 3]) -> bool,
+) -> bool {
+    for depth in 1..=7 {
+        let y = surface[1] - depth;
+        let cells = [
+            [surface[0], y, surface[2]],
+            [surface[0] + radius, y, surface[2] - radius],
+            [surface[0] + radius, y, surface[2] + radius],
+            [surface[0] - radius, y, surface[2] + radius],
+            [surface[0] - radius, y, surface[2] - radius],
+        ];
+        for cell in cells {
+            if is_empty(cell) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Upstream suspicious-sand caps: `nextInt(3) + 2` (draw clamped to bounds).
+#[must_use]
+pub fn sus_limit(draw: i32) -> i64 {
+    i64::from(draw.clamp(0, 2)) + 2
+}
+
+/// Brown-glass conversion roll: suspicious sand below a 0.1 draw.
+#[must_use]
+pub fn brown_converts(draw: f32) -> bool {
+    draw < 0.1
+}
+
+/// Yellow-glass conversion roll: suspicious sand below a 0.4 draw.
+#[must_use]
+pub fn yellow_converts(draw: f32) -> bool {
+    draw < 0.4
+}
+
+/// The embedded ogre template a configured feature's `location` names.
+#[must_use]
+pub fn ogre_template(location: &str) -> Option<&'static crate::ogre_templates::OgreTemplate> {
+    crate::ogre_templates::OGRES
+        .iter()
+        .find(|t| t.location == location)
+}
+
+/// Upstream ogre air-depth refusal: unlike every other swamp family, ogre
+/// checks its four corners at the SURFACE level (no 4-down move), at
+/// upstream cornerPos offsets rel the centred corner: (0,-1), (0,+2),
+/// (+3,-1), (+3,+2).
+#[must_use]
+pub fn ogre_corners_clear(corner: [i32; 3], is_empty: &mut dyn FnMut([i32; 3]) -> bool) -> bool {
+    [
+        [corner[0], corner[1], corner[2] - 1],
+        [corner[0], corner[1], corner[2] + 2],
+        [corner[0] + 3, corner[1], corner[2] - 1],
+        [corner[0] + 3, corner[1], corner[2] + 2],
+    ]
+    .into_iter()
+    .all(|c| !is_empty(c))
+}
 
 /// The embedded church template a configured feature's `location` names.
 #[must_use]
@@ -223,6 +413,23 @@ pub fn double_arch_corners_clear(
 ) -> bool {
     !is_empty([corner[0], corner[1] - 4, corner[2]])
         && !is_empty([corner[0] + 8, corner[1] - 4, corner[2]])
+}
+
+/// The embedded arch template a configured feature's `location` names.
+#[must_use]
+pub fn arch_template(location: &str) -> Option<&'static crate::arch_templates::ArchTemplate> {
+    crate::arch_templates::ARCHES
+        .iter()
+        .find(|t| t.location == location)
+}
+
+/// Upstream arch air-depth refusal (`SwampArchFeature:36-41`): only the west
+/// foot (corner) and the east foot (corner + 4 east) are checked, 4 below. No
+/// south checks, and the span is +4, not the double arch's +8.
+#[must_use]
+pub fn arch_corners_clear(corner: [i32; 3], is_empty: &mut dyn FnMut([i32; 3]) -> bool) -> bool {
+    !is_empty([corner[0], corner[1] - 4, corner[2]])
+        && !is_empty([corner[0] + 4, corner[1] - 4, corner[2]])
 }
 
 /// Upstream `CANDLES` list, in draw order: a `nextInt(8)` draw picks by index.
@@ -556,22 +763,30 @@ mod tests {
     }
 
     #[test]
-    fn shipped_arches_use_the_pins_template_feature() {
+    fn shipped_arches_use_the_registered_feature_type_flat() {
         let arches = shipped_arches();
         assert_eq!(arches.len(), 11, "shipped arch features");
         for (path, text) in &arches {
-            let kind = values_of(text, "type");
             assert_eq!(
-                kind.first().copied(),
-                Some("minecraft:template"),
+                values_of(text, "type").first().copied(),
+                Some(ARCH_FEATURE_TYPE),
                 "{path:?}"
             );
-            let ours: Vec<&str> = values_of(text, "id")
-                .into_iter()
-                .filter(|id| id.starts_with("yungsextras:"))
-                .collect();
-            assert_eq!(ours.len(), 1, "{path:?}: one template id, got {ours:?}");
-            let id = ours[0];
+            assert!(
+                !text.contains("\"config\""),
+                "{path:?}: 26.3 configured features are flat, not wrapped"
+            );
+            assert!(
+                !text.contains("\"templates\"") && !text.contains("\"processors\""),
+                "{path:?}: the placer owns the template and the processor, not the data"
+            );
+            let locations = values_of(text, "location");
+            assert_eq!(
+                locations.len(),
+                1,
+                "{path:?}: one location, got {locations:?}"
+            );
+            let id = locations[0];
             assert!(id.starts_with("yungsextras:swamp/arch/swamp_arch_"), "{id}");
             let relative = id.strip_prefix("yungsextras:").expect("our namespace");
             assert!(
@@ -581,17 +796,11 @@ mod tests {
                     .is_file(),
                 "{path:?}: {id} has no template"
             );
-            assert_eq!(values_of(text, "rotations"), vec!["none"], "{path:?}");
-            assert_eq!(
-                values_of(text, "processor_type"),
-                vec!["horizon:yung_pillar", "horizon:pick", "horizon:pick"],
-                "{path:?}"
-            );
         }
     }
 
     #[test]
-    fn shipped_arches_keep_the_mods_placement_chain() {
+    fn shipped_arch_chains_keep_upstream_without_rng_initializer() {
         let arches = carried("placed_feature")
             .into_iter()
             .filter(|(p, _)| p.to_string_lossy().contains("swamp_arch_"))
@@ -610,13 +819,15 @@ mod tests {
                     "minecraft:rarity_filter",
                     "minecraft:in_square",
                     "minecraft:heightmap",
-                    "minecraft:biome",
-                    "minecraft:offset"
+                    "minecraft:biome"
                 ],
                 "{path:?}"
             );
             assert_eq!(values_of(&text, "chance"), vec!["2400"], "{path:?}");
-            assert_eq!(values_of(&text, "y"), vec!["-1"], "{path:?}");
+            assert!(
+                values_of(&text, "y").is_empty(),
+                "{path:?}: the placer walks the surface itself; no offset step"
+            );
         }
     }
 
@@ -667,7 +878,10 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(files, 101, "json files under data/ (98 + 1 + 1 + 1 church)");
+        assert_eq!(
+            files, 139,
+            "json files under data/ (132 + 3 + 3 + 1 computed desert)"
+        );
         assert!(checked >= 60, "only {checked} types checked");
     }
 
@@ -676,47 +890,117 @@ mod tests {
         // 26.3's configured feature is **flat**: `config` is unwrapped
         // (`horizon-port-pack/src/upgrade/features.rs`: "A configured feature in
         // 26.3's form: `config` unwrapped"), and the decoder reads the config's
-        // keys at the root — `TemplateFeature::decode` reads `templates` and
-        // `processors`, `FossilFeature::decode` `fossil_structures`. A file that
-        // keeps the 1.21.1 wrapper loads but never decodes, and the game says so:
-        // "11 placed features cannot run and will be skipped … invalid type:
-        // null, expected a sequence".
-        for (path, text) in shipped_arches() {
+        // keys at the root. A file that keeps the 1.21.1 wrapper loads but never
+        // decodes ("11 placed features cannot run and will be skipped … invalid
+        // type: null, expected a sequence").
+        let dir = root().join("data/yungsextras/worldgen/feature");
+        let files = files_under(&dir);
+        assert_eq!(files.len(), 62, "shipped configured features");
+        for path in files {
+            let text = fs::read_to_string(&path).expect("feature reads");
             assert!(
                 !text.contains("\"config\""),
                 "{path:?} keeps the pre-26.3 `config` wrapper"
             );
-            assert!(
-                text.contains("\"templates\""),
-                "{path:?} has no `templates` at the root"
-            );
-        }
-        let path = root().join("data/yungsextras/worldgen/placed_feature/swamp/arches");
-        for (path, text) in files_under(&path).into_iter().map(|p| {
-            let text = fs::read_to_string(&p).expect("placed feature reads");
-            (p, text)
-        }) {
-            assert!(
-                !text.contains("\"config\""),
-                "{path:?} keeps a `config` wrapper"
-            );
+            let kind = values_of(&text, "type");
+            let family = family(kind.first().copied().expect("a feature names its type"))
+                .expect("a shipped feature names a registered family");
+            if family.config == Config::Computed {
+                assert!(
+                    values_of(&text, "location").is_empty(),
+                    "{path:?}: a computed family names no location"
+                );
+            } else {
+                assert_eq!(
+                    values_of(&text, "location").len(),
+                    1,
+                    "{path:?}: flat location"
+                );
+            }
         }
     }
 
     #[test]
-    fn shipped_features_wrap_the_template_in_a_weighted_entry() {
-        // The pin's `WeightedList::decode` requires each entry as
-        // `{"data": <payload>, "weight": n>` (`worldgen/weighted.rs:71`), and
-        // `TemplateFeature::decode` reads `id`/`rotations` from that payload. A
-        // bare `{"id": ...}` entry decodes as "invalid world generation field:
-        // data" and the placed feature is skipped.
-        for (path, text) in shipped_arches() {
-            assert!(
-                text.contains("\"data\": {"),
-                "{path:?}: a weighted list entry needs a `data` object"
+    fn arch_checks_are_east_west_feet_only() {
+        // Upstream SwampArchFeature:34-41: the west foot is the corner
+        // (surface - 2x) and the east foot is corner + EAST 4, both 4 down.
+        let corner = [12, 76, 0];
+        assert!(
+            arch_corners_clear(corner, &mut |_| false),
+            "both feet solid below"
+        );
+        assert!(
+            !arch_corners_clear(corner, &mut |p: [i32; 3]| p == [12, 72, 0]),
+            "west foot 4-down air refuses"
+        );
+        assert!(
+            !arch_corners_clear(corner, &mut |p: [i32; 3]| p == [16, 72, 0]),
+            "east foot (+4) 4-down air refuses"
+        );
+        assert!(
+            arch_corners_clear(corner, &mut |p: [i32; 3]| p == [20, 72, 0]),
+            "the double arch's +8 point is NOT an arch check"
+        );
+        assert!(
+            arch_corners_clear(corner, &mut |p: [i32; 3]| p == [12, 72, 3]),
+            "south air does NOT refuse the arch (depth-1 templates)"
+        );
+    }
+
+    #[test]
+    fn arch_templates_match_the_shipped_nbt_census() {
+        // (index, height, total blocks, gray markers, stairs); every arch is 5xHx1.
+        let expected: [(usize, i32, usize, usize, usize); 11] = [
+            (0, 6, 15, 2, 4),
+            (1, 6, 13, 2, 3),
+            (2, 6, 12, 2, 3),
+            (3, 6, 10, 2, 3),
+            (4, 5, 8, 2, 3),
+            (5, 5, 8, 2, 3),
+            (6, 5, 9, 2, 3),
+            (7, 5, 10, 2, 3),
+            (8, 5, 11, 2, 3),
+            (9, 5, 12, 2, 4),
+            (10, 6, 13, 2, 4),
+        ];
+        for (index, height, total, gray, stairs) in expected {
+            let location = format!("yungsextras:swamp/arch/swamp_arch_{index}");
+            let t = arch_template(&location).unwrap_or_else(|| panic!("{location} table"));
+            assert_eq!(t.size, [5, height, 1], "{location} size");
+            assert_eq!(t.blocks.len(), total, "{location} blocks");
+            let count = |id: &str| t.blocks.iter().filter(|b| b.block == id).count();
+            assert_eq!(
+                count("minecraft:gray_stained_glass"),
+                gray,
+                "{location} gray markers"
             );
-            assert_eq!(values_of(&text, "weight"), vec!["1"], "{path:?}");
+            assert_eq!(
+                count("minecraft:stone_brick_stairs"),
+                stairs,
+                "{location} stairs"
+            );
+            assert_eq!(
+                count("minecraft:light_gray_stained_glass"),
+                0,
+                "{location}: no light-gray marker in the arch family"
+            );
+            assert_eq!(
+                count("minecraft:green_candle"),
+                0,
+                "{location}: no candle in the arch family"
+            );
+            for block in t.blocks {
+                assert!(
+                    block.pos.iter().zip(t.size).all(|(p, s)| *p >= 0 && *p < s),
+                    "{location}: {:?} outside size {:?}",
+                    block.pos,
+                    t.size
+                );
+            }
         }
+        assert!(arch_template("yungsextras:swamp/arch/nope").is_none());
+        assert!(arch_template("yungsextras:swamp/pillar/swamp_pillar_0").is_none());
+        assert!(type_is_decodable(ARCH_FEATURE_TYPE));
     }
 
     #[test]
@@ -724,8 +1008,8 @@ mod tests {
         let blocked = blocked();
         assert_eq!(
             blocked.len(),
-            6,
-            "six families carried only (pillar+cubby+double_arch+church shipped)"
+            0,
+            "no families carried only (all eleven shipped)"
         );
         for (feature_type, reason) in blocked {
             assert!(reason.contains(feature_type), "{reason}");
@@ -736,7 +1020,12 @@ mod tests {
         assert!(family("yungsextras:swamp_cubby").is_some_and(|f| f.shipped));
         assert!(family("yungsextras:swamp_double_arch").is_some_and(|f| f.shipped));
         assert!(family("yungsextras:swamp_church").is_some_and(|f| f.shipped));
-        assert!(!family("yungsextras:swamp_ogre").expect("ogre").shipped);
+        assert!(family("yungsextras:swamp_ogre").is_some_and(|f| f.shipped));
+        assert!(family("yungsextras:desert_well").is_some_and(|f| f.shipped));
+        assert!(family("yungsextras:desert_obelisk").is_some_and(|f| f.shipped));
+        assert!(family("yungsextras:desert_ruins_0").is_some_and(|f| f.shipped));
+        assert!(family("yungsextras:desert_giant_torch").is_some_and(|f| f.shipped));
+        assert!(family("yungsextras:desert_chillzone").is_some_and(|f| f.shipped));
         assert!(family("minecraft:template").is_none(), "not ours");
     }
 
@@ -1414,6 +1703,504 @@ mod tests {
         assert_eq!(
             values_of(&text, "biomes"),
             vec!["#yungsextras:has_structure/swamp_structures"]
+        );
+    }
+
+    #[test]
+    fn ogre_checks_are_at_surface_level_not_four_down() {
+        // Upstream ogre: checks at cornerPos itself (surface y), offsets
+        // rel centred corner: (0,-1),(0,+2),(3,-1),(3,+2). No DOWN move.
+        let corner = [14, 76, -1];
+        assert!(ogre_corners_clear(corner, &mut |_| false), "all solid");
+        for cell in [[14, 76, -2], [14, 76, 1], [17, 76, -2], [17, 76, 1]] {
+            assert!(
+                !ogre_corners_clear(corner, &mut |p: [i32; 3]| p == cell),
+                "air at {cell:?} (surface level) refuses"
+            );
+        }
+        assert!(
+            ogre_corners_clear(corner, &mut |p: [i32; 3]| p == [14, 72, -2]),
+            "air 4-down does NOT refuse ogre (checks are at surface y)"
+        );
+        assert!(
+            ogre_corners_clear(corner, &mut |p: [i32; 3]| p == [14, 76, 2]),
+            "pillar square +3z point does NOT refuse ogre"
+        );
+    }
+
+    #[test]
+    fn ogre_template_matches_the_shipped_nbt_census() {
+        let t = ogre_template("yungsextras:swamp/misc/swamp_ogre_0").expect("ogre table");
+        assert_eq!(t.size, [4, 5, 3]);
+        assert_eq!(t.blocks.len(), 38);
+        let count = |id: &str| t.blocks.iter().filter(|b| b.block == id).count();
+        assert_eq!(count("minecraft:gray_stained_glass"), 0);
+        assert_eq!(count("minecraft:light_gray_stained_glass"), 0);
+        assert_eq!(count("minecraft:green_candle"), 0);
+        assert_eq!(count("minecraft:cobblestone"), 0);
+        assert_eq!(count("minecraft:air"), 3);
+        assert_eq!(count("minecraft:grass_block"), 4);
+        assert_eq!(count("minecraft:cauldron"), 1);
+        let base = t.blocks.iter().filter(|b| b.pos[1] == 0).count();
+        assert_eq!(base, 10, "base row template blocks");
+        let above_non_air = t
+            .blocks
+            .iter()
+            .filter(|b| b.pos[1] > 0 && b.block != "minecraft:air")
+            .count();
+        assert_eq!(above_non_air, 25);
+        assert!(ogre_template("yungsextras:swamp/misc/swamp_church").is_none());
+    }
+
+    #[test]
+    fn shipped_ogre_uses_the_registered_feature_type_flat() {
+        let path = root().join("data/yungsextras/worldgen/feature/swamp/misc/swamp_ogre.json");
+        let text = fs::read_to_string(&path).expect("ogre feature reads");
+        assert_eq!(
+            values_of(&text, "type").first().copied(),
+            Some(OGRE_FEATURE_TYPE)
+        );
+        assert!(!text.contains("\"config\""), "nested config wrapper kept");
+        assert_eq!(
+            values_of(&text, "location"),
+            vec!["yungsextras:swamp/misc/swamp_ogre_0"]
+        );
+        assert!(ogre_template("yungsextras:swamp/misc/swamp_ogre_0").is_some());
+    }
+
+    #[test]
+    fn shipped_ogre_chain_and_modifier_follow_upstream() {
+        let placed =
+            root().join("data/yungsextras/worldgen/placed_feature/swamp/misc/swamp_ogre.json");
+        let text = fs::read_to_string(&placed).expect("placed ogre reads");
+        assert!(!text.contains("rng_initializer"));
+        assert_eq!(values_of(&text, "chance"), vec!["3000"]);
+        let path = root().join("data/yungsextras/neoforge/biome_modifier/swamp_ogre.json");
+        let text = fs::read_to_string(&path).expect("ogre modifier reads");
+        assert_eq!(
+            values_of(&text, "features"),
+            vec!["yungsextras:swamp/misc/swamp_ogre"]
+        );
+        assert_eq!(values_of(&text, "step"), vec!["surface_structures"]);
+    }
+
+    #[test]
+    fn well_surface_and_deep_checks_follow_upstream() {
+        // Walk bound is y>7 for wells (swamp families use y>2).
+        assert_eq!(well_surface([16, 80, 0], &mut |p| p[1] >= 77), [16, 76, 0]);
+        assert_eq!(
+            well_surface([16, 80, 0], &mut |_| true),
+            [16, 7, 0],
+            "stops at y=7"
+        );
+        let surface = [16, 76, 0];
+        assert!(well_deep_clear(surface, 1, &mut |_| false), "all solid");
+        assert!(
+            !well_deep_clear(surface, 1, &mut |p: [i32; 3]| p == [16, 69, 0]),
+            "centre 7-down air refuses"
+        );
+        assert!(
+            !well_deep_clear(surface, 2, &mut |p: [i32; 3]| p == [18, 74, 2]),
+            "diagonal (+2,+2) 2-down air refuses at radius 2"
+        );
+        assert!(
+            well_deep_clear(surface, 2, &mut |p: [i32; 3]| p == [17, 74, 1]),
+            "radius-1 diagonal does not refuse at radius 2"
+        );
+        assert!(
+            well_deep_clear(surface, 1, &mut |p: [i32; 3]| p == [16, 68, 0]),
+            "8-down air is below the checked range"
+        );
+    }
+
+    #[test]
+    fn well_suspicious_draws_follow_upstream() {
+        assert_eq!(sus_limit(0), 2);
+        assert_eq!(sus_limit(2), 4);
+        assert_eq!(sus_limit(-1), 2, "clamped below");
+        assert_eq!(sus_limit(99), 4, "clamped above");
+        assert!(brown_converts(0.099));
+        assert!(!brown_converts(0.1));
+        assert!(yellow_converts(0.399));
+        assert!(!yellow_converts(0.4));
+    }
+
+    #[test]
+    fn well_templates_match_the_shipped_nbt_census() {
+        // (location, size, blocks, brown, yellow)
+        let expected = [
+            (
+                "yungsextras:desert/wells/well_sm",
+                [3, 10, 3],
+                44usize,
+                8usize,
+                0usize,
+            ),
+            ("yungsextras:desert/wells/well_md", [5, 11, 5], 184, 10, 0),
+            ("yungsextras:desert/wells/well_lg", [7, 11, 7], 256, 16, 0),
+            (
+                "yungsextras:desert/wells/dry_well_sm",
+                [3, 10, 3],
+                45,
+                11,
+                0,
+            ),
+            (
+                "yungsextras:desert/wells/dry_well_md",
+                [5, 11, 5],
+                184,
+                10,
+                0,
+            ),
+            (
+                "yungsextras:desert/wells/dry_well_lg",
+                [7, 11, 7],
+                256,
+                18,
+                0,
+            ),
+            (
+                "yungsextras:desert/wells/wishing_well_sm",
+                [3, 10, 3],
+                44,
+                6,
+                6,
+            ),
+            (
+                "yungsextras:desert/wells/wishing_well_md",
+                [5, 11, 5],
+                184,
+                7,
+                7,
+            ),
+            (
+                "yungsextras:desert/wells/wishing_well_lg",
+                [7, 11, 7],
+                256,
+                14,
+                17,
+            ),
+        ];
+        for (location, size, blocks, brown, yellow) in expected {
+            let t = well_template(location).unwrap_or_else(|| panic!("{location} table"));
+            assert_eq!(t.size, size, "{location} size");
+            assert_eq!(t.blocks.len(), blocks, "{location} blocks");
+            let count = |id: &str| t.blocks.iter().filter(|b| b.block == id).count();
+            assert_eq!(
+                count("minecraft:brown_stained_glass"),
+                brown,
+                "{location} brown"
+            );
+            assert_eq!(
+                count("minecraft:yellow_stained_glass"),
+                yellow,
+                "{location} yellow"
+            );
+        }
+        assert!(well_template("yungsextras:desert/wells/nope").is_none());
+    }
+
+    #[test]
+    fn shipped_wells_use_the_registered_feature_type_flat() {
+        let dir = root().join("data/yungsextras/worldgen/feature/desert/wells");
+        let files = files_under(&dir);
+        assert_eq!(files.len(), 9, "shipped well features");
+        // radius by template name, from the carried jar configs
+        let radii = [
+            ("desert_well_sm", "1"),
+            ("desert_well_md", "2"),
+            ("desert_well_lg", "3"),
+            ("desert_dry_well_sm", "1"),
+            ("desert_dry_well_md", "2"),
+            ("desert_dry_well_lg", "3"),
+            ("desert_wishing_well_sm", "1"),
+            ("desert_wishing_well_md", "1"),
+            ("desert_wishing_well_lg", "1"),
+        ];
+        for (stem, radius) in radii {
+            let path = dir.join(format!("{stem}.json"));
+            let text = fs::read_to_string(&path).expect("well feature reads");
+            assert_eq!(
+                values_of(&text, "type").first().copied(),
+                Some(DESERT_WELL_FEATURE_TYPE),
+                "{stem}"
+            );
+            assert!(!text.contains("\"config\""), "{stem} nested config");
+            assert_eq!(values_of(&text, "radius"), vec![radius], "{stem}");
+            let location = values_of(&text, "location");
+            assert_eq!(location.len(), 1, "{stem}");
+            assert!(well_template(location[0]).is_some(), "{stem} table");
+        }
+    }
+
+    #[test]
+    fn shipped_well_chains_and_modifier_follow_upstream() {
+        let dir = root().join("data/yungsextras/worldgen/placed_feature/desert/wells");
+        let shipped = files_under(&dir);
+        assert_eq!(shipped.len(), 9, "shipped well chains");
+        for path in shipped {
+            let text = fs::read_to_string(&path).expect("placed well reads");
+            assert!(!text.contains("rng_initializer"), "{path:?}");
+            assert_eq!(values_of(&text, "chance"), vec!["1200"], "{path:?}");
+        }
+        let path = root().join("data/yungsextras/neoforge/biome_modifier/desert_wells.json");
+        let text = fs::read_to_string(&path).expect("well modifier reads");
+        let ids = values_of(&text, "features");
+        assert_eq!(ids.len(), 9, "nine well ids: {ids:?}");
+        for id in &ids {
+            assert!(id.starts_with("yungsextras:desert/wells/"), "{id}");
+        }
+        assert_eq!(values_of(&text, "step"), vec!["surface_structures"]);
+        assert_eq!(
+            values_of(&text, "biomes"),
+            vec!["#yungsextras:has_structure/desert_decorations"]
+        );
+    }
+
+    #[test]
+    fn obelisk_checks_are_surface_solid_corners() {
+        // Upstream: cells rel surface (-2,-2),(-2,+1),(+1,-2),(+1,+1) at
+        // surface level must be SOLID (no 4-down move).
+        let surface = [16, 76, 0];
+        assert!(obelisk_checks_ok(surface, &mut |_| true), "all solid");
+        for cell in [[14, 76, -2], [14, 76, 1], [17, 76, -2], [17, 76, 1]] {
+            assert!(
+                !obelisk_checks_ok(surface, &mut |p: [i32; 3]| p != cell),
+                "non-solid at {cell:?} refuses"
+            );
+        }
+        assert!(
+            obelisk_checks_ok(surface, &mut |p: [i32; 3]| p != [14, 72, -2]),
+            "air 4-down does NOT refuse obelisk (checks are at surface level)"
+        );
+        assert!(
+            obelisk_checks_ok(surface, &mut |p: [i32; 3]| p != [16, 76, 0]),
+            "only the surface cell itself need not be checked"
+        );
+    }
+
+    #[test]
+    fn obelisk_templates_match_the_shipped_nbt_census() {
+        // (location, size, blocks, base-row blocks)
+        let expected = [
+            (
+                "yungsextras:desert/obelisk/obelisk",
+                [4, 11, 4],
+                56usize,
+                16usize,
+            ),
+            (
+                "yungsextras:desert/obelisk/obelisk_creeper",
+                [4, 11, 4],
+                56,
+                16,
+            ),
+            (
+                "yungsextras:desert/obelisk/obelisk_rare",
+                [4, 11, 4],
+                56,
+                16,
+            ),
+            (
+                "yungsextras:desert/obelisk/obelisk_ruined",
+                [4, 9, 4],
+                41,
+                12,
+            ),
+        ];
+        for (location, size, blocks, base) in expected {
+            let t = obelisk_template(location).unwrap_or_else(|| panic!("{location} table"));
+            assert_eq!(t.size, size, "{location} size");
+            assert_eq!(t.blocks.len(), blocks, "{location} blocks");
+            assert_eq!(
+                t.blocks.iter().filter(|b| b.pos[1] == 0).count(),
+                base,
+                "{location} base row"
+            );
+            let markers = t.blocks.iter().filter(|b| {
+                b.block == "minecraft:gray_stained_glass"
+                    || b.block == "minecraft:light_gray_stained_glass"
+                    || b.block == "minecraft:green_candle"
+            });
+            assert_eq!(markers.count(), 0, "{location} markers");
+        }
+        assert!(obelisk_template("yungsextras:desert/obelisk/nope").is_none());
+    }
+
+    #[test]
+    fn shipped_obelisks_use_the_registered_feature_type_flat() {
+        let dir = root().join("data/yungsextras/worldgen/feature/desert/obelisks");
+        let files = files_under(&dir);
+        assert_eq!(files.len(), 4, "shipped obelisk features");
+        for path in &files {
+            let text = fs::read_to_string(path).expect("obelisk feature reads");
+            assert_eq!(
+                values_of(&text, "type").first().copied(),
+                Some(OBELISK_FEATURE_TYPE),
+                "{path:?}"
+            );
+            assert!(!text.contains("\"config\""), "{path:?} nested config");
+            assert!(values_of(&text, "radius").is_empty(), "{path:?} radius key");
+            let location = values_of(&text, "location");
+            assert_eq!(location.len(), 1, "{path:?}");
+            assert!(
+                location[0].starts_with("yungsextras:desert/obelisk/"),
+                "{}",
+                location[0]
+            );
+            assert!(
+                obelisk_template(location[0]).is_some(),
+                "{} table",
+                location[0]
+            );
+        }
+    }
+
+    #[test]
+    fn shipped_obelisk_chains_and_modifier_follow_upstream() {
+        let dir = root().join("data/yungsextras/worldgen/placed_feature/desert/obelisks");
+        let shipped = files_under(&dir);
+        assert_eq!(shipped.len(), 4, "shipped obelisk chains");
+        for path in &shipped {
+            let text = fs::read_to_string(path).expect("placed obelisk reads");
+            assert!(!text.contains("rng_initializer"), "{path:?}");
+            let stem = path.file_stem().expect("stem").to_string_lossy();
+            let chance = if stem.ends_with("rare") {
+                "3000"
+            } else {
+                "700"
+            };
+            assert_eq!(values_of(&text, "chance"), vec![chance], "{path:?}");
+        }
+        let path = root().join("data/yungsextras/neoforge/biome_modifier/desert_obelisks.json");
+        let text = fs::read_to_string(&path).expect("obelisk modifier reads");
+        let ids = values_of(&text, "features");
+        assert_eq!(ids.len(), 4, "four obelisk ids: {ids:?}");
+        assert_eq!(values_of(&text, "step"), vec!["surface_structures"]);
+        assert_eq!(
+            values_of(&text, "biomes"),
+            vec!["#yungsextras:has_structure/desert_decorations"]
+        );
+    }
+
+    #[test]
+    fn computed_checks_are_surface_solid_cells() {
+        // Upstream per-family SOLID cells rel the surface (x,z) at surface level.
+        let surface = [16, 76, 0];
+        assert!(ruins_checks_ok(surface, &mut |_| true), "ruins all solid");
+        for cell in [[14, 76, -2], [14, 76, 1], [17, 76, -2], [17, 76, 1]] {
+            assert!(
+                !ruins_checks_ok(surface, &mut |p: [i32; 3]| p != cell),
+                "ruins non-solid at {cell:?} refuses"
+            );
+        }
+        assert!(torch_checks_ok(surface, &mut |_| true), "torch all solid");
+        for cell in [[15, 76, -1], [16, 76, -1], [15, 76, 0], [16, 76, 0]] {
+            assert!(
+                !torch_checks_ok(surface, &mut |p: [i32; 3]| p != cell),
+                "torch non-solid at {cell:?} refuses"
+            );
+        }
+        assert!(
+            torch_checks_ok(surface, &mut |p: [i32; 3]| p != [14, 76, -2]),
+            "torch does not check the obelisk/ruins corner cell"
+        );
+        assert!(
+            chillzone_checks_ok(surface, &mut |_| true),
+            "chill all solid"
+        );
+        for cell in [[15, 76, 0], [17, 76, 1], [16, 76, -1], [17, 76, 0]] {
+            assert!(
+                !chillzone_checks_ok(surface, &mut |p: [i32; 3]| p != cell),
+                "chillzone non-solid at {cell:?} refuses"
+            );
+        }
+        assert!(
+            chillzone_checks_ok(surface, &mut |p: [i32; 3]| p != [14, 76, -2]),
+            "chillzone does not check the cornerPos cell itself"
+        );
+    }
+
+    #[test]
+    fn computed_templates_match_the_shipped_nbt_census() {
+        // (fixed template id, size, blocks, base-row blocks)
+        let expected = [
+            (
+                "yungsextras:desert/misc/ruins_0",
+                [4, 5, 4],
+                14usize,
+                2usize,
+            ),
+            ("yungsextras:desert/misc/giant_torch", [4, 7, 4], 36, 4),
+            ("yungsextras:desert/misc/chillzone", [3, 4, 4], 19, 4),
+        ];
+        for (location, size, blocks, base) in expected {
+            let t = computed_template(location).unwrap_or_else(|| panic!("{location} table"));
+            assert_eq!(t.size, size, "{location} size");
+            assert_eq!(t.blocks.len(), blocks, "{location} blocks");
+            assert_eq!(
+                t.blocks.iter().filter(|b| b.pos[1] == 0).count(),
+                base,
+                "{location} base row"
+            );
+            let markers = t.blocks.iter().filter(|b| {
+                b.block == "minecraft:gray_stained_glass"
+                    || b.block == "minecraft:light_gray_stained_glass"
+                    || b.block == "minecraft:brown_stained_glass"
+            });
+            assert_eq!(markers.count(), 0, "{location} markers");
+        }
+        assert!(computed_template("yungsextras:desert/misc/nope").is_none());
+    }
+
+    #[test]
+    fn shipped_computed_use_registered_types_without_config() {
+        let dir = root().join("data/yungsextras/worldgen/feature/desert/misc");
+        let files = files_under(&dir);
+        assert_eq!(files.len(), 3, "shipped computed features");
+        let known = [
+            RUINS_FEATURE_TYPE,
+            TORCH_FEATURE_TYPE,
+            CHILLZONE_FEATURE_TYPE,
+        ];
+        for path in &files {
+            let text = fs::read_to_string(path).expect("computed feature reads");
+            let ty = values_of(&text, "type");
+            assert_eq!(ty.len(), 1, "{path:?}");
+            assert!(known.contains(&ty[0]), "{path:?} type {}", ty[0]);
+            assert!(
+                values_of(&text, "location").is_empty(),
+                "{path:?} location key"
+            );
+            assert!(values_of(&text, "radius").is_empty(), "{path:?} radius key");
+            assert!(!text.contains("\"config\""), "{path:?} nested config");
+        }
+    }
+
+    #[test]
+    fn shipped_computed_chains_and_modifier_follow_upstream() {
+        let dir = root().join("data/yungsextras/worldgen/placed_feature/desert/misc");
+        let shipped = files_under(&dir);
+        assert_eq!(shipped.len(), 3, "shipped computed chains");
+        for path in &shipped {
+            let text = fs::read_to_string(path).expect("placed computed reads");
+            assert!(!text.contains("rng_initializer"), "{path:?}");
+            let stem = path.file_stem().expect("stem").to_string_lossy();
+            let chance = if stem.contains("torch") {
+                "700"
+            } else {
+                "1000"
+            };
+            assert_eq!(values_of(&text, "chance"), vec![chance], "{path:?}");
+        }
+        let path = root().join("data/yungsextras/neoforge/biome_modifier/desert_misc.json");
+        let text = fs::read_to_string(&path).expect("computed modifier reads");
+        let ids = values_of(&text, "features");
+        assert_eq!(ids.len(), 3, "three computed ids: {ids:?}");
+        assert_eq!(values_of(&text, "step"), vec!["surface_structures"]);
+        assert_eq!(
+            values_of(&text, "biomes"),
+            vec!["#yungsextras:has_structure/desert_decorations"]
         );
     }
 }

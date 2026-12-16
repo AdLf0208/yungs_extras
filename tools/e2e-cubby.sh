@@ -92,6 +92,36 @@ echo "parsed cubby body: $body_total blocks, $body_gray gray, $body_light light-
 green_marker=$(printf '%s' "$body" | jq '[.blocks[] | select((.[0]==15 or .[0]==16) and .[1]==78 and .[2]==-1) | select(.[3] | startswith("minecraft:green_candle") and test("candles=1") and test("lit=false"))] | length')
 echo "parsed green candle markers (untouched template state): $green_marker"
 
+# Draw coincidence: the candle processor can draw green+1+unlit (~2.8% per
+# cell), which is byte-identical to the untouched template state, so this
+# marker cannot distinguish "processor ran" from "never ran" on that draw
+# (hosted computeddesert run 49599026415: processor had run, marker=1).
+# Re-place once with fresh draws and re-read; a dead processor fails twice.
+if [ "$green_marker" -gt 0 ] && [ "$SELFTEST" != 1 ]; then
+    echo "green marker present: re-placing once with fresh draws (draw-coincidence guard)"
+    clear_box 14 77 -1 17 81 1
+    reply=$(ctl command "place feature yungsextras:swamp/cubbies/swamp_cubby_0 16 80 0")
+    reply_text=$(printf '%s' "$reply" | jq -r '.chat[0] // ""')
+    echo "place feature chat (retry): $reply_text"
+    case "$reply_text" in
+        *'Placed "yungsextras:swamp/cubbies/swamp_cubby_0"'*) : ;;
+        *) fail "place feature retry did not run ('$reply_text')" ;;
+    esac
+    ctl wait 2
+    body=$(ctl blocks 14 77 -1 17 81 1)
+    echo "cubby body blocks (raw, retry): $body"
+    body_total=$(total "$body")
+    body_foreign=$(foreign "$body")
+    body_gray=$(printf '%s' "$body" | jq -r '.counts["minecraft:gray_stained_glass"] // 0')
+    body_light=$(printf '%s' "$body" | jq -r '.counts["minecraft:light_gray_stained_glass"] // 0')
+    body_cobble=$(printf '%s' "$body" | jq -r '.counts["minecraft:cobblestone"] // 0')
+    body_candles=$(candles_total "$body")
+    candle_ids=$(printf '%s' "$body" | jq -r '[.counts | to_entries[] | select(.key | test("candle")) | "\(.key)=\(.value)"] | join(",")')
+    echo "parsed cubby body (retry): $body_total blocks, $body_gray gray, $body_light light-gray, cobblestone=$body_cobble, candle_colours=$body_candles ($candle_ids), foreign=$body_foreign"
+    green_marker=$(printf '%s' "$body" | jq '[.blocks[] | select((.[0]==15 or .[0]==16) and .[1]==78 and .[2]==-1) | select(.[3] | startswith("minecraft:green_candle") and test("candles=1") and test("lit=false"))] | length')
+    echo "parsed green candle markers (retry): $green_marker"
+fi
+
 if [ "$SELFTEST" = 1 ]; then
     [ "$body_total" -ne 48 ] || fail "SELFTEST: the false claim failed as required (observed $body_total cubby body blocks, cobblestone=$body_cobble, candles=$body_candles [$candle_ids], green_marker=$green_marker; the inverted claim expected a different count)"
     fail "SELFTEST: the false claim held (observed $body_total blocks) — the assertion is vacuous"

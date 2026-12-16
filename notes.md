@@ -147,33 +147,33 @@ block and moves the origin.
 ## What ships
 
 ```
-horizon-mod.toml                               the only manifest: id, version 0.2.0, api 0.2,
+horizon-mod.toml                               the only manifest: id, version 0.2.10, api 0.2,
                                                side both, registries, [native] SDK pins,
                                                license = "LGPL-3.0-only"
 Cargo.toml                                     one crate, horizon-mod-api from .horizon/sdk/
-yungsextras.hmod                               delivered 99-entry SDK package
+yungsextras.hmod                               delivered 217-entry SDK package
 data/yungsextras/structure/**                  62 templates, byte-identical
 data/yungsextras/loot_table/desert/*.json      3 loot tables, byte-identical
 data/yungsextras/tags/worldgen/biome/has_structure/*.json  3 tags, byte-identical
-data/yungsextras/worldgen/feature/swamp/arches/*.json       11 REWRITTEN (minecraft:template)
-data/yungsextras/worldgen/placed_feature/swamp/arches/*.json 11 REWRITTEN (offset for the ground)
+data/yungsextras/worldgen/feature/swamp/arches/*.json       11 REWRITTEN (registered type, flat location)
+data/yungsextras/worldgen/placed_feature/swamp/arches/*.json 11 REWRITTEN (upstream chain, no rng_initializer)
 data/yungsextras/neoforge/biome_modifier/swamp_arches.json  1 REWRITTEN (the 11 shipped ids)
-src/lib.rs                                     the one impl mod_api::Hooks (empty by design)
-src/runtime.rs                                 the catalogue + 9 tests (the only code)
+src/lib.rs                                     the one impl mod_api::Hooks (registers the eleven feature types)
+src/runtime.rs                                 the catalogue + 49 tests
 tools/carry.py                                 199 files from the jar; `--check`
-tools/gen_worldgen.py                          the 23 rewritten files; `--check`
-tools/e2e.sh                                   the in-game leg (claimed 2026-11-18)
+tools/gen_arch.py                              the arch tables and 23 worldgen files; `--check`
+tools/e2e.sh                                   the in-game entry (hosted GitHub Actions; the legs)
 tools/carry/**                                 130 carried files the package does not ship
 LICENSE, LICENSE-NOTICE.md, README.md          inside the package
 FINDINGS.md, notes.md                          the record
 .gitignore                                     /target, /.horizon, /Cargo.lock
 ```
 
-The jar's worldgen for the ten carried families — 51 configured features, the 62 placed
-chains, and the 6 biome-modifier files — sits in `tools/carry/worldgen/` and
+The jar's original worldgen for every family sits in `tools/carry/worldgen/` and
 `tools/carry/{neoforge,forge}/biome_modifier/`, byte-identical, **not packed**: their
-`type` is a `yungsextras:` feature type or `yungsextras:rng_initializer`, exactly what
-the stop condition forbids shipping. `tools/carry.py --check` proves all 199.
+`type` is a `yungsextras:` feature type or `yungsextras:rng_initializer`, and the shipped
+forms are the rewritten ones above (each family's configured feature and placed chain
+naming its registered type). `tools/carry.py --check` proves all 199.
 
 ## The swamp arch family, rewritten
 
@@ -225,6 +225,11 @@ shipped form is reproducible and auditable, and `--check` fails on a hand edit.
    the port places it and `horizon:yung_pillar` runs the leg down to the ground — a long
    leg over a chasm instead of no arch. Rare (1 in 2400 per chunk, swamp only) and the
    leg is the mod's own block choice.
+   **RESOLVED for the arch (2026-12-16, 0.2.10):** the family now places through its own
+   registered `yungsextras:swamp_arch` FeatureType, whose placer reads both feet 4 down
+   and refuses exactly as `SwampArchFeature:36-41` does (proved in game: over a
+   one-block platform the feature answers `Failed to place feature` and writes 0
+   blocks).
 3. **flags 3 instead of 2** for the template's block writes: the pin's `TemplateFeature`
    places with neighbour updates where `StructureTemplate.placeInWorld(…, 2)` does not.
    During chunk generation both write the proto-chunk; no observable difference is known,
@@ -480,7 +485,7 @@ than silently omitted.
 | `yungsextras:desert_giant_torch` (1) | `blocked(no FeatureType registration for yungsextras:desert_giant_torch)` |
 | `yungsextras:desert_chillzone` (1) | `blocked(no FeatureType registration for yungsextras:desert_chillzone)` |
 | 62 carried `.nbt` templates | **tested** — all 62 `/place template`d with ≥1 block (`e2e-launcher.log`) |
-| 3 desert loot tables, 3 biome tags | carried byte-identically; no in-game loot/tag assertion yet (not a feature family) |
+| 3 desert loot tables, 3 biome tags | tags: the swamp tag is tested through generation (2026-12-16 slice: generated arch at -1142,73,-540, control 0/0/0) and the desert tag is now tested through generation too (2026-12-16 desert-tag slice: generated well at 748,74,-6777, control 0 birch slabs); the command-level membership view is `blocked(execute-if-biome-cannot-see-native-mod-tags)`. The 3 desert loot tables stay `blocked(FeatureContext::block_entity)`. |
 
 ## Gaps
 
@@ -489,18 +494,17 @@ than silently omitted.
    was found in the saved region files and read back with `ctl blocks` (12 body bricks,
    0 markers, 6 leg bricks), with the unmodded game at 0/0/0 and an inverted selftest
    `EXIT:1`. The earlier `/place feature` proof remains as the direct-feature leg.
-2. **Six families place nowhere (updated 2026-12-15).** `swamp_pillar`,
-   `swamp_cubby`, `swamp_double_arch` and `swamp_church` now place through
-   registered `FeatureType`s (see the slices below); the other six templates
-   are `/place template`-able and a hand-placed `well_lg` is measured at 251
-   blocks, but nothing generates them. Recorded as
-   `blocked(no FeatureType registration for yungsextras:<family>)` in
-   `blocked()` and in these notes; for ogre the resume condition is the same
-   placer shape gated per family, for the desert families their own
-   radius/sand/depth/computed-id semantics. `rng_initializer` still has no
-   placement-modifier registration at the pin and is dropped from shipped
-   chains.
-3. **No `rng_initializer`, no offset-block terrain checks** (deviations 1 and 2).
+2. **No family places nowhere (updated 2026-12-15).** All six swamp
+   families, the desert wells, the desert obelisks and the three Computed
+   desert families now place (registered `FeatureType`s; arch through
+   `minecraft:template`); `blocked()` is empty. `rng_initializer`
+   still has no placement-modifier registration at the pin and is dropped
+   from shipped chains. Wells' suspicious-sand loot BE and the ruins/
+   chillzone chest loot BEs are additionally
+   blocked(FeatureContext::block_entity) — unbacked at this pin.
+3. **No `rng_initializer`** (deviation 1). The offset-block terrain checks (deviation 2)
+   landed for the last family in the 0.2.10 slice: the arch places through its registered
+   type and refuses over air below its feet.
 4. **The wells' markers stay glass.** Their `brown`/`yellow_stained_glass` markers are
    replaced by `DesertWellProcessor` (suspicious sand + the mod's archaeology table); a
    `/place template` of a well leaves them as glass. The loot tables ship so a future
@@ -1126,3 +1130,597 @@ yungsextras:swamp/misc/swamp_ogre` parsed 0 gray / 0 light-gray / 0 foreign
 over its gate census box with exact body/base counts, unmodded control parsed
 refusal exact, `SELFTEST=1` FAIL EXIT:1 naming observed; church/double-arch/
 cubby/pillar/arch/decoration legs green same run — else blocked(symbol) cite.
+
+## Swamp ogre slice — surface-level checks, GH-primary hosted run (2026-12-15)
+
+**Skills:** superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+Gate-first evidence: `ports/_shared/evidence/yungsextras/swampogre/gate.log`
+(queue 5/5 + 15 waiting; `gh-slice.sh` absent at gate — manual template flow,
+dispatch-only trigger deviation later corrected to push+dispatch after GitHub
+refused dispatch for a workflow not on the default branch).
+
+**Gate cites.** `SwampOgreFeature.java`: walk :26-28; corner offset -2,0,-2
+:31; checks at cornerPos itself (NO down move) :34-44 — the only swamp family
+whose refusal cells sit at surface level; centred :47. Census: [4,5,3], 38
+entries, grass4/dirt5/cauldron1 base row, above-base non-air 25, entities 0,
+no markers at all (processor branches no-op on this palette). Rarity 3000
+re-derived. Placer delta: fourth check form `ogre_corners_clear` (surface
+level, centred-relative (0,-1),(0,+2),(3,-1),(3,+2)).
+
+**Hosted runs (author repo AdLf0208/yungs_extras, branch
+test/github-actions-yungsextras).** Red run **49531791278**: ladder cargo test
+FAIL EXIT:101 with E0425 ogre errors (fmt PASS first). Green-path runs:
+49533219397 (ladder generators failed on campaign-local carry.py jar absent
+hosted; e2e job skipped by a boolean-coercion gating bug — both workflow
+adaptation defects, fixed on branch); 49544220370 (e2e job SUCCESS incl ogre
+legs, ladder failed on my `cargo horizon-mod --version` probe exit 1 — fixed
+with `|| true`); **49549215985 full GREEN** (ladder success + e2e success).
+Local build-slot/remote tools are exit-77 stubs (recorded attempted red:
+`sdk-test-red.log` EXIT:77); red/green unit evidence is the hosted ladder
+(unit.log 35 passed) plus direct local cargo runs used only to iterate before
+the hosted green (test/clippy/fmt logs in evidence are the hosted ones copied
+to sdk-*.log; generators all --check locally and hosted).
+
+**In game (hosted e2e job, released launcher far-side, native-build EXIT:0).**
+`/place feature yungsextras:swamp/misc/swamp_ogre` PASS: body **25 blocks,
+0 gray, 0 light-gray, 0 foreign**; base row **10 template blocks
+(grass/dirt/cauldron), 0 gray**. Control FAIL parsed `Can't find element
+'yungsextras:swamp/misc/swamp_ogre' in registry 'minecraft:worldgen/feature'`.
+SELFTEST FAIL naming observed 25/0/0. Same hosted run: church PASS (212 body,
+cobble 14, candles 7, base 61); double-arch PASS (22/0/0, base 3); cubby PASS
+(48, cobble 6, candles 2, markers 0); pillar PASS (29/0/0); arch PASS (15/0/0,
+leg 6); decoration PASS at -1127,67,-487 (12/0/6). /place proof stated
+honestly; no screenshots (headless legs).
+
+**Package.** 0.2.5 (111,647 B, f086e853...) -> **0.2.6, 114,206 B, sha256
+`95d484a601234bfcdb2225f280a861118db5efc094ddf0e41a596d9382d43206`, 179
+entries**. Hosted ladder package sha == local sha (local first build packed a
+stray Cargo.lock, 116,865 B; rebuilt without it and matched hosted bytes
+exactly — cmp clean, x2). `blocked()` now 5 (all desert).
+
+**Artefacts deleted after legs recorded (hosted-only slice):** scratch clone
+`/tmp/opencode/yungsextras-gh-work/repo` 2.4M, `ports/yungsextras/target`
+1.8G (direct local builds), upstream clone. No local/remote export caches were
+created or used this slice (hosted runners ephemeral); slot caches untouched
+(registry stubbed); delivered .hmod and evidence kept.
+
+### Changelog (0.2.6)
+
+> **0.2.6 — swamp_ogre places through a registered FeatureType.** The ogre
+> (1 template 4x5x3, rarity 3000) ships a flat configured feature, placed
+> chain and biome modifier. The placer replays the upstream surface walk, its
+> surface-level corner refusals (the one swamp family that does not check
+> 4 blocks down), the centred template and marker processing (a passthrough
+> for this palette). Verified hosted: /place feature parsed 25 body blocks
+> with 0 gray, 0 light-gray and 0 foreign blocks, base row 10 template
+> blocks; unmodded control refuses the id; church, double-arch, cubby,
+> pillar, arch and decoration legs stay green in the same hosted run. The
+> five desert families remain carried-only. Package 114,206 B, sha256
+> 95d484a601234bfcdb2225f280a861118db5efc094ddf0e41a596d9382d43206.
+
+## Next slice
+
+Gate the desert families next, wells first: read `DesertWellFeature.java` and
+`DesertWellProcessor.java` (radius config, 7-deep x4-corner sand test, origin
+6 below surface, brown/yellow glass -> suspicious sand + archaeology loot —
+none of which the landed placer shape covers). Gap line: notes Gaps 2 (five
+desert families place nowhere; well is the largest at 9 templates, chance
+1200). Assertion if expressible: a pure-rule surface/sand/corner test suite
+red first, then `/place feature yungsextras:desert/wells/desert_well_<n>`
+parsed with 0 brown/yellow glass markers, suspicious-sand cells quoted, and
+the 6-below origin proven by parsed block rows; unmodded control parsed
+refusal exact, `SELFTEST=1` FAIL EXIT:1. If the placer cannot cover the
+sand/depth semantics, close wells as blocked(<exact symbol>) and gate
+desert_obelisk (Location, surface test) next instead.
+
+## Desert wells slice — sand test, deep checks, suspicious sand (2026-12-15)
+
+**Skills:** superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+Gate-first evidence: `ports/_shared/evidence/yungsextras/desertwells/gate.log`.
+Hosted via gh-slice manual template flow (gh-slice.sh landed mid-slice;
+branch `test/github-actions-yungsextras`, workflow amended on-branch with
+generators/package ladder steps and the custom multi-leg e2e step).
+
+**Gate cites.** `DesertWellFeature.java`: walk bound y>7 :47-49; SAND-tag test
+:55; deep checks i=1..7 centre+4 diagonals at config radius :58-69; centred
+6 below surface :72. `DesertWellProcessor.java`: brown loop with
+sus cap `nextInt(3)+2` :29, convert roll <.1 :32, ensure>=2 pass :42-48,
+yellow loop extra cap :51 roll <.4 :53, loot BE write :62-67. Census: 9
+templates (sm/md/lg x well/dry/wishing), brown 6..18, yellow only in wishing
+(6/7/17), entities 0. Placer deltas: well_surface (y>7), sand tag test via
+`block_in_tag` + `__private::tag_key`, `well_deep_clear`, 6-below corner,
+well processor with upstream draw order. **Loot BE blocked
+(FeatureContext::block_entity unbacked)** — suspicious sand blocks place,
+their loot tables do not (deviation; brushing yields nothing).
+
+**Hosted runs.** Red 49531791278 (fmt fail first — kept), red2 49557621443
+(ladder test EXIT:101 E0425 well symbols). Green attempts: 49559874706 +
+49562477695 + 49566432238 + 49568569746 (wells leg FAIL suspicious=1:
+centre-column conversions vanished in the rig — root cause traced by
+elimination to the sand shelf collapsing under gravity before placement
+plus silent set_block refusals counted anyway; fixes: success-counted
+suspicious writes with sand fallback + ensure retries, gravity-free
+sandstone shelf under the sand surface layer), 49570440842 (sus=2 ✓ but
+base-row sandstone count included shelf survivors — assertion fixed to >=4),
+**49574271662 full GREEN** (ladder + e2e success). Local red attempt hit the
+designed exit-77 stub (kept in evidence); local direct cargo runs were used
+only to iterate under the stub regime — hosted ladder is the acceptance
+record (unit.log 40 passed).
+
+**In game (hosted, released launcher native-build EXIT:0).** `/place feature
+yungsextras:desert/wells/desert_well_sm` PASS: footprint **72 blocks,
+brown_glass=0, yellow_glass=0, suspicious_sand=2 (deep box and in-box),
+sand=23, foreign=0**; origin rows base y70 sandstone=8 (template 4 + shelf
+survivors), top centre birch_slab=1 — 6-below origin proven by rows.
+Control FAIL parsed `Can't find element
+'yungsextras:desert/wells/desert_well_sm' in registry
+'minecraft:worldgen/feature'`. SELFTEST FAIL naming observed sus=2.
+Same hosted run: ogre PASS (25/0/0), church PASS (212, cobble 14, candles 7),
+double-arch PASS (22/0/0), cubby PASS (48, cobble 6, candles 2), pillar PASS
+(29/0/0), arch PASS (15/0/0 leg 6), decoration PASS at -1135,69,-471
+(12/0/12 this run). /place proof stated honestly; no screenshots.
+
+**Package.** 0.2.6 (114,206 B, 95d484a6...) -> **0.2.7, 129,956 B, sha256
+`d324461d3504e86d6c25ba4fc85870fca08a3ca2e2e1cbeb74a480d0d71df6f6`, 179
+entries** — hosted ladder sha == local sha (local builds rm Cargo.lock
+first, cmp-identical x2). Hosted ladder: fmt/test(40)/clippy/generators/
+package x2+check+fits PASS; local verify 1/1. `blocked()` now 4.
+
+**Artefacts deleted after legs recorded:** scratch clone
+`/tmp/opencode/yungsextras-gh-work/repo` (2.7M), `ports/yungsextras/target`
+(2.0G, direct local builds), upstream clone. Hosted-only otherwise (runner
+ephemeral; no local/remote export caches created or used).
+
+### Changelog (0.2.7)
+
+> **0.2.7 — desert wells place through a registered FeatureType.** All nine
+> well templates (dry, water and wishing wells, rarity 1200) ship flat
+> configured features with their radius, placed chains and a desert biome
+> modifier. The placer replays the upstream sand-surface test, 7-deep
+> terrain checks, the template centred 6 below the surface, and the
+> suspicious-sand processing (brown glass to sand or suspicious sand with at
+> least two guaranteed, yellow glass in wishing wells at a higher rate);
+> suspicious sand loot tables are not assigned (no block-entity surface at
+> this pin). Verified hosted: /place feature parsed 0 brown glass, 0 yellow
+> glass, 2 suspicious sand and 0 foreign blocks with the 6-below origin rows
+> exact; unmodded control refuses the id; every swamp leg stays green in the
+> same run. The other four desert families remain carried-only. Package
+> 129,956 B, sha256
+> d324461d3504e86d6c25ba4fc85870fca08a3ca2e2e1cbeb74a480d0d71df6f6.
+
+## Next slice
+
+Gate desert_obelisk (4 templates, chance 700): read
+`DesertObeliskFeature.java` first (its surface/choice logic vs the landed
+check forms; Location config like wells). Gap line: notes Gaps 2 (four
+desert families place nowhere; obelisk is the only remaining Location desert
+family). Assertion if expressible: pure-rule suite red first (hosted), then
+`/place feature` for one obelisk template parsed 0 markers/foreign over its
+gate census box with exact body/base counts, control refusal exact,
+`SELFTEST=1` FAIL EXIT:1; wells/swamp legs green same hosted run — else
+blocked(symbol) cite and gate the Computed desert families' shared surface
+test next.
+
+## Desert obelisk slice — surface solid checks, above-surface origin (2026-12-15)
+
+**Skills:** superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+Gate-first evidence: `ports/_shared/evidence/yungsextras/desertobelisk/gate.log`
+(+nbt-census.log). Routing at gate: `gh-slice.sh route --kind full` ->
+`ROUTE_BACKEND=github` (ROUTE_DECISION: full: GH primary, GH core 86%,
+Circle remaining 29859/30000); `--kind ladder` -> circle (budget>reserve,
+GH core>20%) — the single hosted workflow runs both jobs on GitHub, so the
+full route governed. Fallback legs kept stated: local/remote slots are
+exit-77 refusal stubs by design (scripts-ghonly); no fallback leg licensed
+or used. Screenshots: harness is `--headless`, the workflow exported no
+shots artifact (`no e2e-shots artifact`); pixel text — no rendered output
+exists to read-open, stated honestly.
+
+**Gate cites.** `DesertObeliskFeature.java` extends `AbstractNbtFeature`
+directly (no processor) :18; surface walk `y>2` :32-34; centred corner
+`offset(-2,0,-2)` :37; SAND-tag test :41; SOLID checks at corner cells
+(0,0),(south3),(east3),(south3+east3) at SURFACE level :44-54
+(= rel surface (-2,-2),(-2,+1),(+1,-2),(+1,+1)); template centred on
+`surfacePos.above()` :57. Census: 4 templates (obelisk/creeper/rare/ruined),
+56/56/56/41 blocks, base rows 16/16/16/12, entities 0, palettes pass-through
+(no markers). Chances re-derived: 700 (rare 3000). Landed placer deltas:
+SAND tag (wells route), new pure `obelisk_checks_ok`, `corner_y = surface+1`,
+no processor phase. Expressible in full — no blocked sub-part.
+
+**Hosted runs.** Red 49578830961 (ladder fmt fail first, kept in
+`desertobelisk/red-run-49578830961/`), red2 **49580196879** (test EXIT:101
+E0425 `OBELISK_FEATURE_TYPE`/`obelisk_checks_ok`/`obelisk_template`, kept in
+`red2-run-49580196879/`). Green **49582699141** full success first attempt
+(ladder + e2e), logs mirrored. Local direct cargo only to iterate (stub
+regime, recorded); hosted ladder is the acceptance record (44 passed).
+
+**In game (hosted, released launcher native-build EXIT:0).** `/place feature
+yungsextras:desert/obelisks/desert_obelisk PASS: desert_obelisk placed
+(body=40, base=16, gray=0, light_gray=0, foreign=0)` — exact census counts.
+Control FAIL parsed `Can't find element
+'yungsextras:desert/obelisks/desert_obelisk'`. SELFTEST FAIL `the false
+claim held (observed body=40)`. Same hosted run: wells PASS (72 blocks,
+sus=2), ogre 25/0/0, church 212/61, double-arch 22/0/0, cubby 48/6/2,
+pillar 29/0/0, arch 15/0/0 leg 6, decoration PASS at -1121,67,-470
+(10/0/6 this run). /place proof stated honestly; no screenshots.
+
+**Package.** 0.2.7 (129,956 B, d324461d...) -> **0.2.8, 135,597 B, sha256
+`6a61fd86024ba1c16b8a93803c60eb411a2dba36e22694fa50c4b7311a4506b9`, 209
+entries** — hosted ladder sha == local sha. 0.2.8 verified unused (registry
+main tops at 0.2.6; 0.2.7 is manual PR #2352, not duplicated). Hosted
+ladder: fmt/test(44)/clippy/generators(10/10)/package x2+check+fits PASS;
+local verify 1/1. `blocked()` now 3 (ruins/giant_torch/chillzone).
+
+**Artefacts deleted after legs recorded (hosted run completed, idle):**
+scratch clone `/tmp/opencode/yungsextras-gh-work/repo` (2.9M), port
+`target` (1.8G) and `.horizon` SDK cache (32M), upstream clone (1.5M),
+`/tmp/opencode/prev-workflow.yml` + patch script. Hosted-only otherwise.
+
+### Changelog (0.2.8)
+
+> **0.2.8 — desert obelisks place through a registered FeatureType.** All
+> four obelisk templates (standard, creeper, rare blackstone and ruined,
+> rarity 700, rare 3000) ship flat configured features with their placed
+> chains and a desert biome modifier. The placer replays the upstream
+> sand-surface test and surface-level solid-corner checks, with the template
+> centred on the cell above the surface; the obelisk family has no
+> processor. Verified hosted: /place feature parsed exactly 40 body blocks
+> and 16 base-row blocks with 0 gray glass, 0 light-gray glass and 0
+> foreign blocks; unmodded control refuses the id; every swamp/wells leg
+> stays green in the same run. The other three desert families remain
+> carried-only. Package 135,597 B, sha256
+> 6a61fd86024ba1c16b8a93803c60eb411a2dba36e22694fa50c4b7311a4506b9.
+
+## Next slice
+
+Gate the three Computed desert families (ruins, giant torch, chillzone —
+1 template each under `desert/misc`): read the three feature classes first
+(their `createTemplateFromCenter` computed ids and the surface test they may
+share — `DesertRuins0Feature`, `DesertGiantTorchFeature`,
+`DesertChillzoneFeature` vs the landed forms). Gap line: notes Gaps 2
+(three families place nowhere; all are Config::Computed). Assertion if
+expressible: pure-rule suite red first (hosted), then `/place feature` for
+one Computed template parsed 0 markers/foreign over its gate census box with
+exact body/base counts (the computed-id selection, if it draws rng upstream,
+named honestly), control refusal exact, `SELFTEST=1` FAIL
+EXIT:1; obelisk/wells/swamp legs green same hosted run — else
+blocked(symbol) cite for the rest and state it.
+
+## Computed desert slice — ruins/giant torch/chillzone (2026-12-15)
+
+**Skills:** superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+Gate-first evidence: `ports/_shared/evidence/yungsextras/computeddesert/gate.log`
+(+nbt-census.log). Routing at gate: `route --kind full` ->
+`ROUTE_BACKEND=github` (ROUTE_DECISION: full: GH primary, GH core 93%,
+Circle remaining 29859/30000). Merge state checked before any PR action:
+PR #2352 OPEN retitled `Update yungsextras 0.2.8` (no action taken; 0.2.9
+not duplicated into it here). Fallback legs kept stated: local/remote slots
+exit-77 stubs; none licensed or used. Screenshots: `--headless` harness, no
+`e2e-shots` artifact exported; no frames to read-open or delete — pixel
+text stated honestly.
+
+**Gate cites (per family).** All three: `NoneFeatureConfiguration`, FIXED
+hardcoded template id (no rng draw for the id), no processor, walk `y>2`,
+SAND-tag test at surface.
+- `DesertSmallRuinsFeature.java`: ID desert/misc/ruins_0 :20; corner
+  offset(-2,0,-2) :39; solid checks corner/S3/E3/S3E3 at surface level
+  :46-56 (rel surface (-2,-2),(-2,+1),(+1,-2),(+1,+1)); centred AT surface
+  :59. Chance 1000.
+- `DesertGiantTorchFeature.java`: ID :20; corner offset(-2,0,-2) :39; solid
+  checks S1E1/S1E2/S2E1/S2E2 :46-56 (rel (-1,-1),(0,-1),(-1,0),(0,0));
+  centred above surface :59. Chance 700.
+- `ChillzoneDesertFeature.java`: ID :20; corner offset(-1,0,-2) :39; solid
+  checks S2/S3E2/S1E1/S2E2 :46-56 (rel (-1,0),(+1,+1),(0,-1),(+1,0));
+  centred above surface :59. Chance 1000.
+Census: ruins_0 [4,5,4] 14 blocks base 2 (chests ×2, LootTable
+`yungsextras:desert/ruins` BE); giant_torch [4,7,4] 36 base 4 (campfire BE
+empty upstream); chillzone [3,4,4] 19 base 4 (chest ×1 LootTable
+`yungsextras:desert/chillzone` BE). No markers. **Chest loot BE blocked
+(FeatureContext::block_entity)** — chests place empty (deviation).
+Placer delta: three no-field FeatureTypes; fixed template rides on the
+placer instance (context exposes only config); per-family solid cells;
+ruins corner_y=surface, torch/chillzone above.
+
+**Hosted runs.** Red 49588266599 (test EXIT:101 E0425 computed symbols,
+kept). Green attempts: 49591192326 + 49593071014 + 49595294651 (ruins
+"Failed to place feature" — root cause traced by elimination to the harness
+rig: the one-box clear exceeded vanilla's 32768-block fill limit and left
+natural terrain; placer code was innocent, proven by the split-clear fix),
+49599026415 (all three placed exact; sole failure the pre-existing cubby
+harness: candle processor drew green+1+unlit, byte-identical to template
+state — fixed with a one-retry fresh-draw guard), **49617777954 full
+GREEN** (ladder + e2e success). Local direct cargo only to iterate (stub
+regime, recorded); hosted ladder is acceptance (48 passed).
+
+**In game (hosted, released launcher native-build EXIT:0).** `/place
+feature` PASS all three: ruins `body=12 chests=2`, torch `body=32 base=4`,
+chillzone `body=15 base=4 chest=1`, markers 0, foreign 0 throughout.
+Control FAIL parsed `Can't find element
+'yungsextras:desert/misc/desert_ruins_0'`. SELFTEST FAIL `the false claim
+held (observed ruins body=12)`. Same hosted run: obelisk PASS 40/16, wells
+PASS (72, sus=2), ogre 25/0/0, church 212/61, double-arch 22/0/0, cubby
+48/6/2, pillar 29/0/0, arch 15/0/0 leg 6, decoration PASS at
+-1142,73,-540 (22 body/12 leg). /place proof stated honestly.
+
+**Package.** 0.2.8 (135,597 B, 6a61fd86...) -> **0.2.9, 140,499 B, sha256
+`fb37d4f0b7b3d126a27174762e7ed40f459c2dec8ec0e06e71fd5120b7d06fce`, 217
+entries** — hosted ladder sha == local sha. 0.2.9 verified unused (registry
+main tops at 0.2.6; 0.2.7/0.2.8 in open PR #2352). Hosted ladder:
+fmt/test(48)/clippy/generators(8/8)/package x2+check+fits PASS; local
+verify 1/1. `blocked()` now empty.
+
+**Artefacts deleted after legs recorded (hosted run completed, idle):**
+scratch clone `/tmp/opencode/yungsextras-gh-work/repo` (3.0M), port
+`target` (1.8G) and `.horizon` (24M), upstream clone (1.5M), prev-workflow
+and patch scratch in /tmp/opencode. Hosted-only otherwise.
+
+### Changelog (0.2.9)
+
+> **0.2.9 — the three Computed desert families place through registered
+> FeatureTypes.** Ruins, giant torch and chillzone (rarity 1000/700/1000)
+> ship type-only flat configured features (their upstream config is empty
+> and the template id is a fixed constant), placed chains and a desert
+> biome modifier. The placer replays each family's sand-surface test and
+> surface-level solid-corner checks, with ruins centred at the surface and
+> torch/chillzone above it; chest loot tables are not assigned (no
+> block-entity surface at this pin), so the ruins/chillzone chests are
+> empty. Verified hosted: /place feature parsed exact census counts for all
+> three (ruins 12 body + 2 base chests, torch 32+4, chillzone 15+4+chest)
+> with 0 markers and 0 foreign blocks; unmodded control refuses the ids;
+> every earlier leg stays green in the same run. All eleven families now
+> place; `blocked()` is empty. Package 140,499 B, sha256
+> fb37d4f0b7b3d126a27174762e7ed40f459c2dec8ec0e06e71fd5120b7d06fce.
+
+## Next slice
+
+No family is left unplaced: the remaining work is the recorded deviations.
+Highest value next: re-check `FeatureContext::block_entity` at the next pin
+(unbacked at 7ec3f5b — wells suspicious-sand loot, ruins/chillzone chest
+loot) and `rng_initializer` placement-modifier registration; if either
+lands upstream, gate that slice (pure-rule red first, then /place proof
+that brushed suspicious sand / opened chests carry their loot tables,
+control + SELFTEST legs, all-family regression green same hosted run).
+Until a pin lands one, the port is content-complete at 0.2.9: next slice is
+a repin audit when the pin moves, or the owner's publish of 0.2.9 onto
+PR #2352 (append, retitle, rewrite body) — not agent work on the test
+branch.
+
+## Biome-tag gate slice — command view blocked, generation proven (2026-12-16)
+
+**Skills:** superpowers/using-superpowers,writing-plans,verification-before-completion; BeautifulRust/rust-best-practices
+
+Gate-first evidence: `ports/_shared/evidence/yungsextras/tagslice/gate.log`.
+The notes tail `## Next slice` was re-gated first: both rows it names are still
+pin-gated at 7ec3f5b (below), so the next workable coverage row was taken from
+this file ("3 desert loot tables, 3 biome tags | carried byte-identically; no
+in-game loot/tag assertion yet (not a feature family)").
+
+**Re-gate of the tail's two pin-gated rows at 7ec3f5b (no recut, no bump).**
+- `FeatureContext::block_entity`: the trait method exists
+  (`horizon-mod-vocab/src/world/feature_type.rs:122-125`, "Not yet backed")
+  but the pin's implementation is still a stub
+  (`horizon-client/src/game/modding/native_feature_types.rs:203-205` ->
+  `unbacked(&BLOCK_ENTITY_WARNED, ...); false`). Stays
+  `blocked(FeatureContext::block_entity)`.
+- `yungsextras:rng_initializer`: 0 matches for
+  `PlacementModifier|placement_modifier|register_placement` in
+  `ports/_shared/sdk/7ec3f5b/crates/` (the pin's own placement machinery in
+  `horizon-world` examples is not mod-facing). Stays
+  `blocked(no placement-modifier registration)`.
+
+**Tag half of the coverage row.**
+- The direct command view is blocked at this pin: `execute if biome <pos>
+  #<tag>` reads `tag_file` (the prepared vanilla resources dir,
+  `horizon-client/src/game/administration/commands/mod.rs:4024-4047`) plus
+  the datapack store (`:4049-4068`). Measured in the built game:
+  `#minecraft:is_overworld` resolves (`VANILLA_TAG_OK`) while
+  `#yungsextras:has_structure/swamp_structures` answers `Can't find tag
+  'yungsextras:has_structure/swamp_structures' of type
+  'minecraft:worldgen/biome'`. Recorded as
+  `blocked(execute-if-biome-cannot-see-native-mod-tags)`; `tools/e2e-tags.sh`
+  keeps the vanilla differential and runs the full membership assertions if
+  a pin ever exposes mod tags there.
+- The generation path (the tag's real consumer) is proven at this pin:
+  `tools/e2e-decoration.sh` generated a natural swamp arch at
+  **-1142,73,-540** through `#yungsextras:has_structure/swamp_structures` ->
+  `neoforge:add_features` (`data/yungsextras/neoforge/biome_modifier/swamp_arches.json`)
+  -> decoration: **22 body bricks, 0 markers, 12 leg bricks**, and the
+  unmodified game reads **0/0/0** at the same coordinates.
+- The 3 desert loot tables stay `blocked(FeatureContext::block_entity)`.
+
+**Hosted runs (AdLf0208/yungs_extras, branch `test/github-actions-yungsextras`).**
+Routing quoted: `ROUTE_DECISION backend=circle` (spend-Circle-first,
+remaining 28,114/30,000, GH core 86%); Circle run
+`49486367-2048-4bce-8097-cf769c6b95a0` **FAILED** with the ladder green
+(fmt/test(48)/clippy EXIT:0) and native-build EXIT:0 but the e2e job's package
+step exiting 101: `error: no such command: horizon-mod` (the Circle template's
+package step does not install the tool) - recorded, not a port failure; GH
+override `--backend github` on the same prepared branch. Red GH run
+**49807744357** (head 53063ac) is the measurement that established the tag
+block (entry e2e FAIL at the first tag assertion, the vanilla differential
+green). Green GH run **49811402053** (head ee4d88a): fmt/test(48)/clippy
+EXIT:0; native-build EXIT:0; e2e entry PASS (`GENERATORS EXIT:0`,
+`TAG_GATE EXIT:0`, `DECORATION EXIT:0`, `DECORATION_CONTROL EXIT:0`);
+inverted SELFTEST **EXIT:1** with `FAIL: SELFTEST: the false claim failed as
+required (observed swamp_structures@swamp=0, desert_decorations@desert=0,
+vanilla_desert_well@desert=0)`. Package build in workflow EXIT:0; the standing
+package ladder x2/check/fits is run 49617777954 (same bytes).
+The branch was re-prepared from the shared template with `gh-slice.sh prepare`,
+which supersedes the previous slices' on-branch workflow amendments: the
+acceptance chain now lives in `tools/e2e.sh` in the port tree itself.
+
+**Package unchanged (evidence-only slice).** `yungsextras.hmod` is still
+**0.2.9, 140,499 B**, sha256
+`fb37d4f0b7b3d126a27174762e7ed40f459c2dec8ec0e06e71fd5120b7d06fce`; no bump,
+no new `[[versions]]` record, no registry/PR action (PR #2352 is MERGED and
+main's entry head is 0.2.9). Only `tools/e2e.sh`, `tools/e2e-tags.sh` and this
+notes section changed.
+
+## Next slice
+
+Desert-tag generation proof: the swamp tag is now proven through generation
+at 7ec3f5b, but `#yungsextras:has_structure/desert_decorations` (3 biome
+modifiers: wells, obelisks, computed desert) is only carried. Gap line: the
+coverage row above (desert tags not yet generation-tested; command view
+blocked). Fit: data tier, no new API. Assertion: `/locate biome
+minecraft:desert` -> `/pregen start 800 circle <x> <z>` on the modded game,
+scan the saved regions for a marker no natural desert block produces (the
+wells' `birch_slab` top cell or the giant torch's campfire), read the box
+with `ctl blocks` and assert the well/obelisk census, then the same boxes on
+the unmodified game read 0 and `SELFTEST=1` fails the false claim. If no
+candidate is found, record the desert tag as unproven and keep this row open.
+
+## Desert-tag generation slice - a pregenerated desert well proves the desert tag (2026-12-16)
+
+**Skills:** superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices (loaded; no Rust change in this harness-only slice)
+
+**Gate first.** `ports/_shared/evidence/yungsextras/deserttag/gate.log`: the tail Next slice above quoted verbatim (not pin-gated: the command tag view is blocked, the generation path is the workable row); licence-gate `yungsextras: LGPL-3.0-only  status=ported -> dispatchable` EXIT 0; dispatch-gate `registry -> OURS on main (status=ported): publish an Update, never an Add` EXIT 0; manifest 0.2.9 at `7ec3f5b` (current pin -> no recut, no bump); package 140,499 B sha256 `fb37d4f0...` (= the main entry's 0.2.9 record); merge state quoted: no open PR, #2352 MERGED 2026-12-15T20:25:11Z, main entry head `version = "0.2.9"`; author repo `AdLf0208/yungs_extras` PUBLIC; resume-check first: no in-flight run, latest green 49811402053 (tag slice) adopted, 49617777954 adopted for the family `/place` legs.
+
+**Route (quoted).** `gh-slice.sh route yungsextras --kind full` -> `ROUTE_BACKEND=circle`, `ROUTE_RATIONALE=full: spend-Circle-first remaining 26388 > 25% of 30000 (GH core 80%)`; the dispatch printed `ROUTE_DECISION backend=circle kind=full`. CircleCI permissions were restored and checkout keys provisioned 2026-12-16, so Circle ran for real: pipeline **6** (`0fb98910-878e-4fdb-9765-46af6e063a37`), workflow `f353a5dc-fdd6-4971-a805-6acceef7b9cf`, **e2e job success 872 s + ladder job success 16 s**. No Circle failure, so no GH override was needed; the push-triggered GitHub twin **49819881367** also concluded success (9m43s) on the same branch head `1b05170`.
+
+**What landed (harness only; the package is untouched).** `tools/e2e-desert-decoration.sh` (new) and its wiring in `tools/e2e.sh`:
+- modded leg: `/locate biome minecraft:desert` -> `/pregen start 800 circle <x> <z>` -> the SAVED region files are scanned for the wells' birch marker (no natural desert block is birch) -> the marker is located in game with `ctl find-block` -> a 17x15x17 box is read with `ctl blocks` and asserted: `birch_slab >= 3`, `birch_fence >= 2`, `brown/yellow glass = 0` (the DesertWellProcessor ran), `suspicious_sand >= 2` (its ensure pass), sandstone family `>= 10`;
+- control leg: the unmodified game at the same coordinates reads 0 birch slabs/fences/suspicious sand;
+- `SELFTEST=1`: the inverted control claim ("the unmodded game leaves >= 1 birch slab") must FAIL naming the observed 0.
+
+**In game (hosted Circle, released launcher 0.2.110, native-build EXIT:0, SDK pin `7ec3f5b`).** `locate biome` -> `The nearest minecraft:desert is at [1108, 66, -6210]`; pregen `7845 chunks ... circle of radius 800 around 1108 -6210`; 11 candidate chunks; the first candidate at **748,74,-6777** parsed: `PASS: generated desert well at 748,74,-6777: birch_slab=23 (>=3), birch_fence=4 (>=2), brown/yellow glass 0/0 (=0), suspicious_sand=5 (>=2), sandstone family 1659 (>=10)`. The swamp decoration re-ran green in the same job: generated arch at **-1142,73,-540** (22 body bricks, 0 markers, 12 leg bricks). Control: `PASS: unmodded game at the generated well's coordinates: 1868 blocks read, 0 birch slabs, 0 birch fences, 0 suspicious sand (the well is mod-produced)`. SELFTEST: `FAIL: SELFTEST: the false claim failed as required (unmodded game left 0 birch slab blocks, expected >=1)` with `E2E EXIT:1`. The tag proved is `#yungsextras:has_structure/desert_decorations` -> `desert_wells.json` biome modifier -> decoration; the same tag file gates the obelisk and computed-desert modifiers, whose own listings are pinned by the runtime tests. Ladder in the same Circle run: **48 unit tests passed / 0 failed**, clippy EXIT:0, fmt EXIT:0, generators EXIT:0, package build EXIT:0.
+
+**Package unchanged (evidence-only slice).** `yungsextras.hmod` is still **0.2.9, 140,499 B**, sha256 `fb37d4f0b7b3d126a27174762e7ed40f459c2dec8ec0e06e71fd5120b7d06fce`; no bump, no repack, no new `[[versions]]` record - the proof found no defect, it is evidence. The manifest description and README still describe the pre-0.2.9 state (four desert families carried-only) while all eleven families now place; both are packed files, so correcting them changes the package bytes and needs a future version - recorded here rather than half-fixed.
+
+**No screenshots:** the harness is `--headless` and the workflow exported no e2e-shots artifact; there is no rendered output to read-open, stated honestly instead of claiming a visual check.
+
+## Next slice
+
+Re-gate the two pin-blocked rows when the pin moves: `FeatureContext::block_entity` (Gaps 2 line: the wells' suspicious-sand loot BE and the ruins/chillzone chest loot BEs are `blocked(FeatureContext::block_entity)`) and `yungsextras:rng_initializer` (`blocked(no placement-modifier registration)`). If the next pin backs `block_entity`, ship the loot assignment for wells/ruins/chillzone and assert it in game: place a well, brush the suspicious sand, read the loot item in the inventory, with control (no loot) and `SELFTEST=1` inverting the item-count claim. Tier fit: data tier with a FeatureContext surface, no new family. If neither row is workable at the next pin, the remaining lower-value row is the desert tag's sibling markers (giant torch campfire / obelisk) - the tag itself is already proven, so that is optional. The manifest/README refresh can ride the next version that changes bytes for a real reason.
+
+## Arch FeatureType slice — the last template-fallback family moves onto its registered type (2026-12-16)
+
+**Skills:** superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+**Gate first (quoted, before any edit).** `licence-gate.py yungsextras` ->
+`yungsextras: LGPL-3.0-only  status=ported -> dispatchable` (exit 0);
+`dispatch-gate.py yungsextras` -> `registry -> OURS on main (status=ported): publish an
+Update, never an Add` (exit 0); `precheck-mod.py yungsextras` exit 3, continuation only
+(`already ported - not a new dispatch`). Merge state first: PR **#2352 MERGED**
+2026-12-15T20:25:11Z (`Update yungsextras 0.2.9`), registry main entry head
+`version = "0.2.9"`, **no open PR** for the id, so the bump target **0.2.10** is unused.
+`check-pin-updates.py` exit 2: **PIN MOVED, 1222 commits ahead** (upstream tip) - recorded,
+not adopted: the campaign pin is an identity field and a slice does not re-pin.
+`gh-slice.sh route yungsextras --kind full` -> `ROUTE_BACKEND=github`,
+`ROUTE_RATIONALE=github primary (pipeline order: 1 GitHub Actions, 2 Cloudflare Builds,
+3 CircleCI; GH core 91%)`. Brief `var/migration/brief-slice-yungsextras-topup.md`:
+`check-skills.py --brief` PASS.
+
+**Slice choice (this file's tail `## Next slice`, quoted).** "Re-gate the two pin-blocked
+rows when the pin moves: `FeatureContext::block_entity` ... and
+`yungsextras:rng_initializer` ... If neither row is workable at the next pin, the
+remaining lower-value row is the desert tag's sibling markers ... The manifest/README
+refresh can ride the next version that changes bytes for a real reason." Both pin-blocked
+rows were re-measured as still blocked in the 2026-12-16 tag slice at 7ec3f5b, and the
+moved upstream tip is not adopted here. The workable row taken instead is **Gaps 3**
+("No `rng_initializer`, no offset-block terrain checks (deviations 1 and 2)"): the
+terrain-check half. The arch was the **last family still on vanilla's
+`minecraft:template`** fallback, and the pin registers mod FeatureTypes
+(`trait:FeatureType` + `Registrar::register_feature_type`), so its two upstream 4-down
+foot checks are now expressible. The manifest/README refresh rides these bytes.
+
+**Gate cites (upstream read this slice: `YUNG-GANG/YUNGs-Extras`, branch `1.21.1`,
+HEAD `47b990ae038e17aff7a1c77bfcf00c2cb1310507`, `gradle.properties` `version=5.1.1`;
+clone deleted after the read).** `SwampArchFeature.java`: `:27-31` surface walk
+(`while isEmptyBlock && y > 2`), `:34` `cornerPos = surfacePos.offset(-2, 0, 0)` (the
+5-wide template's west foot), `:36-38` refuse if 4 below `cornerPos` is empty, `:40-41`
+refuse if 4 below `cornerPos.east(4)` is empty, `:44` `createTemplateFromCenter(...
+surfacePos)`; `AbstractSwampFeature` attaches `SwampFeatureProcessor`.
+
+**TDD red first.** The new tests were written before the implementation:
+`arch_corners_clear` west/east feet with the +8 and south discriminators,
+`arch_template` census against the 11 `.nbt`, flat shipped JSON, upstream chain without
+`rng_initializer` and without the `offset`, and the generic flat-config test over all 62
+features. `cargo test` was watched red: **EXIT:101, 10 errors E0425** naming
+`ARCH_FEATURE_TYPE` (x2), `arch_corners_clear` (x5) and `arch_template` (x3)
+(`ports/_shared/evidence/yungsextras/topup-0.2.10/sdk-test-red.log`). Then green:
+**49 unit tests passed, 0 failed** (48 baseline - 1 obsolete template-shape test + 2 new;
+`sdk-test-green.log`).
+
+**What landed.** `Hooks::register` registers `yungsextras:swamp_arch` (Identifier
+`location` field); the shared placer gained `CheckForm::Arch`, which runs
+`arch_corners_clear` (corner and corner+4 east, 4 down). `tools/gen_arch.py` (the
+`gen_pillar.py` shape) generates `src/arch_templates.rs` from the 11 shipped `.nbt` and
+the 11 flat configured features (`{"type": "yungsextras:swamp_arch", "location": ...}`),
+the 11 placed chains (rarity 2400, upstream's four modifiers, **no** `offset`, **no**
+`rng_initializer`) and the unchanged 11-id biome modifier: 24/24 files checked.
+`tools/gen_worldgen.py` is retired (its only subject was the template rewrite). The
+manifest description and README now state the true eleven-family state (the stale
+pre-0.2.9 text was recorded in the 2026-12-16 desert-tag section as needing a byte-changing
+version). Version 0.2.10.
+
+**In game (hosted GitHub Actions, released launcher, native-build EXIT:0).** Run
+**49899807659** on `test/github-actions-yungsextras` head `783ce32`, carrying the exact
+slice bytes. `tools/e2e.sh` default `EXIT:0`, inverted SELFTEST `EXIT:1`. The new legs,
+verbatim: `PASS: /place feature placed the arch via the registered FeatureType; 13 parsed
+body blocks (0 gray, 0 light-gray), base row 2 stone-brick; over air below the feet it
+refused with 0 blocks`; the chasm differential (one-block platform, air 4 below both
+feet) answered `Failed to place feature` and wrote 0 blocks above and 0 stone-brick at
+the platform row - the assertion the old `minecraft:template` route could not pass.
+`SELFTEST ARCH EXIT:1 (failed as required)` with `FAIL: SELFTEST: the false claim failed
+as required (observed 0 blocks above the platform over air; the inverted claim expected a
+placement)`. Regression in the same run: the biome-decoration chain still generated the
+arch through `#yungsextras:has_structure/swamp_structures` at **-1142,73,-540: 22 body
+bricks, 0 markers, 12 leg bricks** (unmodded control 0/0/0), the desert well at
+**748,74,-6777** (control 0 birch), and the tag inverted claim + desert control inverted
+claim both `EXIT:1`. No screenshots: the legs run `--headless` and the workflow exported
+no `e2e-shots` artifact.
+
+**Package.** 0.2.9 (140,499 B, `fb37d4f0...`) -> **0.2.10, 137,724 B, sha256
+`d494c44be04d065fc1d9f9e04d7373fe7437b6a4cae453bc7d52d869247b591d`, 217 entries**
+(smaller: the arch configured features are no longer processor lists). Built twice
+locally, `cmp` byte-identical; the hosted in-workflow build printed the same
+`137724 bytes, sha256 d494c44b...` (run 49899807659), so the e2e ran the delivered bytes.
+An earlier run (49893691216) was also fully green but its in-workflow package was
+137,559 B `e46bf5f7...`: `gh-slice.sh prepare` copies only the manifest/src/data/tools
+subset, so the branch carried main's older README/LICENSE/LICENSE-NOTICE (all packed).
+The three refreshed files were pushed to the branch and the exact-bytes run re-dispatched.
+`cargo horizon-mod check` EXIT:0; `fits` full-hash `7ec3f5b  made for` EXIT:0;
+hosted ladder fmt/unit(49)/clippy all `EXIT:0`; `verify-sdk-package.py yungsextras` ->
+`1/1 package(s) verified`.
+
+**Visual:** headless (the e2e legs launch `horizon-client` with `--headless` under
+`horizon-ctl`, and the workflow exported no `e2e-shots` artifact), no frames, no visual claim.
+
+CI: backend=github (ROUTE_DECISION backend=github kind=full); single backend: no other backend tried.
+
+**Artefacts deleted after the legs were recorded (this slice's own only):**
+`ports/yungsextras/target` 903M, `ports/yungsextras/.horizon` 32M, the upstream clone
+`ports/_shared/upstream/yungsextras` 1.5M, the branch clone `/tmp/opencode/yungsextras-branch`
+2.6M, the first-build temp package, and the local `Cargo.lock` the builds created. The
+delivered `.hmod` and the evidence logs are kept; no slot cache exists (hosted-only).
+
+### Changelog (0.2.10)
+
+> **0.2.10 - the swamp arch places through its own registered FeatureType.** The last
+> family on the vanilla `minecraft:template` fallback now registers
+> `yungsextras:swamp_arch`, and its placer replays `SwampArchFeature` exactly: the
+> surface walk, the two 4-down foot checks (west foot and east foot +4), the centred
+> template and the swamp marker processing. Its 11 configured features, 11 placed chains
+> (rarity 2400) and biome modifier are shipped flat without `rng_initializer`. Manifest
+> description and README corrected to the eleven-family state. Verified hosted: the
+> arch placed 13 body blocks (0 gray, 0 light-gray markers, base row 2 processed
+> feet); over air below its feet it refused with `Failed to place feature` and 0
+> blocks, and the inverted SELFTEST failed as required; the generated-arch decoration,
+> desert-well and tag legs stayed green in the same run. Package 137,724 B, sha256
+> d494c44be04d065fc1d9f9e04d7373fe7437b6a4cae453bc7d52d869247b591d.
+
+## Next slice
+
+Re-gate the two pin-blocked rows at the next adopted pin:
+`FeatureContext::block_entity` (Gaps 2: the wells' suspicious-sand loot and the
+ruins/chillzone chest loot) and `yungsextras:rng_initializer`
+(`blocked(no placement-modifier registration)`), both re-measured blocked at 7ec3f5b
+on 2026-12-16. The upstream tip has moved (1222 commits, not adopted); a re-pin audit is
+the owner's decision and would refresh that gate. If neither row is workable there, the
+lower-value remaining row is the desert tag's sibling markers (giant torch campfire /
+obelisk) as an evidence-only leg - the tag itself is proven. The port is
+content-complete at 0.2.10 otherwise.

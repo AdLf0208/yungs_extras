@@ -1,0 +1,7 @@
+/target/
+/.horizon/
+# A packed Cargo.lock changes the artifact: `rm -f Cargo.lock` right before
+# `cargo horizon-mod build` (migration trap 5 of the SDK format).
+/Cargo.lock
+__pycache__/
+*.pyc
